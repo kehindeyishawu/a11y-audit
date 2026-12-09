@@ -11,6 +11,7 @@ A user submits a URL, a worker scans it with axe-core in a headless browser, res
 **Decided 2026-12-09:**
 - **Database: Neon** (managed serverless PostgreSQL, free tier) instead of PostgreSQL in a container. Keeps memory free on the small server for the headless browser, and the data survives if the AWS server or account goes away. Put Neon in the same AWS region as the EC2 server. Neon's free tier sleeps when idle and has a compute-hour budget, so the worker must not poll the database constantly (the web app notifies the worker; a slow fallback check only). Verify current free limits and that no card is needed before relying on them.
 - **Stack:** TypeScript throughout; Next.js (App Router) for the dashboard and API; a Node.js worker using Playwright with `@axe-core/playwright`; **Drizzle** for database access, with generated migration files that are reviewed in pull requests and applied by the pipeline; Vitest for tests; Docker Compose locally.
+- **Region: `eu-central-1` (Frankfurt)** for the AWS resources and for Neon, so database queries stay inside one region.
 - **Job queue in PostgreSQL** (a `jobs` table claimed with `FOR UPDATE SKIP LOCKED`), no Redis.
 - **HTTPS: CloudFront in front of EC2 is the leading option** (free `*.cloudfront.net` address with AWS's certificate; lock the server's security group to CloudFront's managed prefix list). Confirm current free terms at the first-deployment step before committing.
 - Repo stays **private** while building.
