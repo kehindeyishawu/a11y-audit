@@ -46,3 +46,14 @@ A dashboard where you submit a website's address, a worker scans it with axe-cor
 
 ### Next
 M1: AWS account safety, before anything is created on AWS.
+
+---
+
+## 2026-12-09: Region and AWS account (M1 starts)
+
+**Region: `eu-central-1` (Frankfurt), for both AWS and Neon.**
+- The server and the database must be in the same region, or every query crosses a long distance.
+- Frankfurt has every service the project needs, Neon offers it, and it's reasonably close to both West Africa and the rest of Europe. Ireland (`eu-west-1`) was the equal alternative.
+
+**AWS account on the Free plan.**
+- The Free plan can't be charged, lasts 6 months or until the credits are used, and closes the account when it ends (see [concepts/aws-free-plan.md](concepts/aws-free-plan.md)). The project is set up so that code (GitHub) and data (Neon) don't depend on the account surviving.
