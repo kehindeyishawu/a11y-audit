@@ -71,4 +71,13 @@ Coming in milestone M2.
 ## Docs
 
 - [Build journal](docs/journal.md)
-- Concepts: [caching](docs/concepts/caching.md), [certificates and proxies](docs/concepts/certificates-and-proxies.md), [ORMs and migrations](docs/concepts/orms-and-migrations.md), [job queues](docs/concepts/job-queues.md)
+- Concepts:
+  - [Caching](docs/concepts/caching.md)
+  - [Certificates, HTTPS and proxies](docs/concepts/certificates-and-proxies.md)
+  - [ORMs, query builders and migrations](docs/concepts/orms-and-migrations.md)
+  - [Job queues](docs/concepts/job-queues.md)
+  - [SSRF and CSRF](docs/concepts/ssrf-and-csrf.md)
+  - [IAM](docs/concepts/iam.md)
+  - [Amazon EC2](docs/concepts/ec2.md)
+  - [Terraform, and how it differs from Docker Compose](docs/concepts/terraform-and-docker-compose.md)
+  - [The AWS Free plan and its limits](docs/concepts/aws-free-plan.md)
