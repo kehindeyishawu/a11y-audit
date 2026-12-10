@@ -57,6 +57,29 @@ RETURNING *;
 3. When does a job count as failed for good, and where does the reason go?
 4. How do jobs get noticed: polling or notification, and what does that cost?
 
+## Locking and ACID: how `FOR UPDATE SKIP LOCKED` works
+
+**The problem:** two workers ask "oldest queued job?" at the same moment and both get the same job.
+
+- `FOR UPDATE` locks the selected row: other transactions that want to lock or change it must wait until this transaction ends.
+- `SKIP LOCKED` tells them not to wait but to skip locked rows and take the next one.
+
+| Two workers claim at once | Result |
+|---|---|
+| No locking | Both take job 42; it runs twice |
+| `FOR UPDATE` | B waits for A, then finds 42 taken; workers queue behind each other |
+| `FOR UPDATE SKIP LOCKED` | A takes 42, B immediately takes 43 |
+
+**Inside PostgreSQL:** a row lock is written into the row's own header ("locked by transaction N"), not a separate lock list. Another transaction reaching the row checks whether N is still running; normally it sleeps until N ends, with `SKIP LOCKED` it moves on. The lock is released at commit or rollback.
+
+**Lock versus status:** the claim is one short statement, so the lock lasts milliseconds. During the long scan, the `running` status is what keeps other workers away (they only look at `status = 'queued'`).
+
+**ACID** (Atomicity, Consistency, Isolation, Durability), the guarantees a database gives each transaction:
+- **Isolation** is where `SKIP LOCKED` belongs: locks keep concurrent transactions from interfering. It deliberately relaxes isolation (locked rows are treated as invisible), which suits queues but not, say, account balances.
+- **Atomicity:** the claim is one statement, and saving results plus issues is one transaction: all or nothing.
+- **Consistency:** enums, foreign keys and `UNIQUE` keep data within its rules.
+- **Durability:** a committed `running` status survives a crash, which is why stuck scans need recovering.
+
 ## How this project uses it
 
 - **The queue is the `scans` table in PostgreSQL.** A scan row *is* the job: it starts `queued`, the worker marks it `running`, and it ends `done` (with results) or `failed` (with a reason). No separate jobs table, so a job and its results can't get out of step, and no Redis: one fewer service on a small server.
