@@ -1,5 +1,8 @@
-// Queue a scan from the terminal and ring the worker's doorbell, standing in
-// for the dashboard's "Scan" button until M2c builds it.
+// Owner tool: queue a scan from the terminal, ring the worker's doorbell and
+// show the result. Does what the dashboard's "Scan" button does, but without
+// the public submission limits (only someone with the database password can
+// run it). Handy for debugging: if this works but the dashboard doesn't, the
+// problem is in the web app, not the queue or the worker.
 //
 //   npm run enqueue -- https://example.com
 
