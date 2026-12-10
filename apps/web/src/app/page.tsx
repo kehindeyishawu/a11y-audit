@@ -1,6 +1,7 @@
 import { listPages } from "@a11y-audit/db";
 import { SubmitForm } from "@/components/SubmitForm";
 import { getDb } from "@/lib/db";
+import { getSubmissionSettings, SUBMISSIONS_OFF_MESSAGE } from "@/lib/submissions";
 import { formatDateTime, STATUS_LABEL } from "@/lib/format";
 
 // Always render on request: the list changes whenever a scan finishes.
@@ -20,7 +21,7 @@ export default async function HomePage() {
         <h2 id="scan-heading" className="visually-hidden">
           Scan a page
         </h2>
-        <SubmitForm />
+        {getSubmissionSettings().submissionsEnabled ? <SubmitForm /> : <p>{SUBMISSIONS_OFF_MESSAGE}</p>}
       </section>
 
       <section aria-labelledby="pages-heading">

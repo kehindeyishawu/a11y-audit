@@ -45,17 +45,18 @@ The folders fill in as the milestones are built.
 |---|---|
 | `apps/web/src/app/` | Next.js pages: `/` (submit + list), `/scans/[id]` (live status and results), `/pages/[id]` (score history); `actions.ts` (the submit form's server code) |
 | `apps/web/src/components/` | `SubmitForm`, `StatusPoller` (refreshes while a scan runs), `IssueList`, `ScoreHistoryChart` |
-| `apps/web/src/lib/` | Database connection, worker doorbell, display helpers |
+| `apps/web/src/lib/` | Database connection, worker doorbell, display helpers, `visitor.ts` (which IP a request came from, hashed for the rate limits), `submissions.ts` (limit settings and on/off switch) |
 | `apps/worker/` | The scanner worker: claims jobs, runs Playwright and axe-core, stores results |
 | `apps/worker/src/scanner/` | `scan.ts` (runs one scan), `url-guard.ts` + `blocked-ranges.ts` (which addresses are safe), `egress-proxy.ts` (enforces it during the scan), `score.ts` (0–100 score), `types.ts` (result shape) |
 | `apps/worker/src/main.ts` | The worker service: starts Chromium, listens for the doorbell, runs the queue |
 | `apps/worker/src/worker/` | `queue-runner.ts` (the one-scan-at-a-time loop), `wake-server.ts` (`POST /wake`, `GET /health`), `log.ts` (one JSON line per event) |
 | `apps/worker/src/cli/` | `scan-url.ts` (`npm run scan`: scan one URL directly) and `enqueue.ts` (`npm run enqueue`: queue a scan, as the dashboard will) |
 | `apps/worker/test/` | Tests, including real-browser tests against local pages in `test/fixtures/` |
-| `packages/db/src/schema.ts` | The tables: `pages` → `scans` (each scan is also a queue job) → `issues` |
-| `packages/db/src/queue.ts` | Queue and results queries: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, recover stuck scans |
+| `packages/db/src/schema.ts` | The tables: `pages` → `scans` (each scan is also a queue job) → `issues`; `submissions` (hashed visitor keys for rate limits, kept one day) |
+| `packages/db/src/queue.ts` | Queue and results queries: enqueue (with the submission limits), claim (`FOR UPDATE SKIP LOCKED`), complete, fail, recover stuck scans |
 | `packages/db/drizzle/` | Generated SQL migrations (committed and reviewed) |
-| `packages/db/test/` | Queue tests against a real PostgreSQL, including simultaneous claims |
+| `packages/db/test/` | Queue and limit tests against a real PostgreSQL, including simultaneous claims and submissions |
+| `apps/web/test/` | Tests for reading and hashing visitor addresses and the submission settings |
 | `docs/journal.md` | Dated build notes: decisions, problems and fixes |
 | `docs/concepts/` | Short notes on the concepts this project relies on |
 | `docker-compose.yml` | Local services: PostgreSQL now; web and worker containers in M3 |
@@ -119,6 +120,8 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 - **The dashboard shows an error about `DATABASE_URL`:** `apps/web/.env` is missing; create the link shown above.
 - **A scan stays "queued":** the worker isn't running (`npm run worker`), or it's busy with an earlier scan. Its log shows which.
 - **The dashboard shows "Cannot read properties of undefined" after a schema change:** the development server keeps one database connection across reloads, and it still has the old schema. Restart `npm run dev:web` after `npm run db:migrate`.
+- **"You can start 5 new scans per hour" while developing:** the limits apply locally too. Raise `SCAN_LIMIT_PER_VISITOR_PER_HOUR` in `.env` and restart the web app, or clear the counts: `docker compose exec db psql -U a11y a11y_audit -c "delete from submissions"`.
+- **The form says scanning is switched off:** `SUBMISSIONS_ENABLED` is `false` (or, in production, not set to `true`).
 - **A scan is "Refused":** the URL guard or the egress proxy blocked it; the message says why. Ports other than 80/443, `localhost` and private addresses are refused on purpose.
 
 ## Milestones
@@ -129,7 +132,9 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
   - [x] **M2a.** Scanner core: Playwright + axe-core, score, SSRF protection, tests
   - [x] **M2b.** Database (PostgreSQL + Drizzle), job queue and worker service
   - [x] **M2c.** Dashboard (checked with axe in light and dark mode, by keyboard, and at 320px)
-- [ ] **M2.5.** Public-ready, built locally: rate limits, daily and queue caps, private result links, showcase list, submissions on/off switch
+- [ ] **M2.5.** Public-ready, built locally
+  - [x] Rate limits, daily and queue caps, submissions on/off switch
+  - [ ] Scan time and size limits, private result links, 30-day deletion, showcase list
 - [ ] **M3.** First deployment, open to the public: EC2 (or another free provider), security group, CloudFront HTTPS, server-side SSRF protections
 - [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback
 - [ ] **M5.** Monitoring: CloudWatch logs and alarms
@@ -146,6 +151,7 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
   - [Database schema](docs/concepts/database-schema.md)
   - [Job queues, locking and ACID](docs/concepts/job-queues.md)
   - [SSRF and CSRF](docs/concepts/ssrf-and-csrf.md)
+  - [Rate limiting and client IP addresses](docs/concepts/rate-limiting-and-client-ips.md)
   - [IAM](docs/concepts/iam.md)
   - [Amazon EC2](docs/concepts/ec2.md)
   - [Terraform, and how it differs from Docker Compose](docs/concepts/terraform-and-docker-compose.md)

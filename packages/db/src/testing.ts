@@ -42,7 +42,7 @@ export async function createTestDatabase(name: string): Promise<TestDatabase> {
   return {
     ...database,
     reset: async () => {
-      await database.db.execute(sql.raw("TRUNCATE pages, scans, issues CASCADE"));
+      await database.db.execute(sql.raw("TRUNCATE pages, scans, issues, submissions CASCADE"));
     },
   };
 }
