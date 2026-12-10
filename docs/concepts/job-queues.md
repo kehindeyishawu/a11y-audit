@@ -80,6 +80,22 @@ RETURNING *;
 - **Consistency:** enums, foreign keys and `UNIQUE` keep data within its rules.
 - **Durability:** a committed `running` status survives a crash, which is why stuck scans need recovering.
 
+### Why not a `locked = true` column, and why not let atomicity clean up?
+
+- **Atomicity covers only uncommitted work.** For other workers to see `locked = true` (or `status = 'running'`), it must be committed, because isolation hides uncommitted changes. If the worker crashes later, mid-scan, that transaction finished long ago, and durability keeps the flag set for ever. So a flag set by the app needs recovery code.
+- **PostgreSQL's own row lock doesn't have this problem.** It belongs to a transaction (the hidden `xmax` column holds that transaction's number). If the connection dies, the transaction ends and the lock disappears with it.
+- **The alternative: one transaction for the whole job.** Lock the job, scan, mark it done, then commit. A crash rolls everything back and frees the job automatically, with no recovery code. Some queue libraries work this way.
+
+| | Commit early (this project) | One long transaction |
+|---|---|---|
+| Crash cleanup | Our code (`recoverStuckScans`) | Automatic rollback |
+| Dashboard can show "running" | Yes | No: the change is uncommitted, so isolation hides it |
+| Database connection during a scan | Free | Held for the whole scan |
+| Fits a free serverless database (Neon) | Yes | Poorly: keeps compute awake, uses scarce connections, and poolers handle long transactions badly |
+| Effect on PostgreSQL's cleanup (vacuum) | None | Long-open transactions delay it |
+
+This project commits early: users see progress, connections stay free, and the price is a few lines of recovery code.
+
 ## How this project uses it
 
 - **The queue is the `scans` table in PostgreSQL.** A scan row *is* the job: it starts `queued`, the worker marks it `running`, and it ends `done` (with results) or `failed` (with a reason). No separate jobs table, so a job and its results can't get out of step, and no Redis: one fewer service on a small server.
