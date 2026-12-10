@@ -205,3 +205,14 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Checked in the browser** with a temporary limit of 2: two accepted, the third refused with "try again in 60 minutes", announced by the existing alert. Found that the refusal also marked the address field invalid, so a screen reader would say the address was wrong; now only real address errors do. Off switch checked the same way.
 - **Not done:** refusals aren't sent as HTTP 429, because Server Actions reply through React and can't set a status. The visitor sees the same message.
 - **Next in M2.5:** scan time and size limits, private result links, 30-day deletion, showcase list.
+
+---
+
+## 2026-12-10: M2.5 part 2, scan time and size limits
+
+- **Time:** loading already had a 30-second timeout, but nothing limited the rest of the scan. A test page that loads normally and then locks up its JavaScript in an endless loop held the scan **for ever** (the test only ended at its own 30-second timeout). With one shared browser, one such page would stop all scanning. Now the whole scan has 60 seconds; at the deadline its browser context is closed, which stops whatever step is running, and the scan fails with "took longer than 60 seconds". That stays well under the worker's 5-minute stuck-scan recovery, so a slow scan is never mistaken for a crashed worker.
+- **Size:** the egress proxy already sees every byte, so it counts them. Past 25 MB downloaded or 300 connections it cuts every connection and refuses new ones. If that happens while the page is loading, the scan fails ("too big to scan"): a page with parts missing would get a misleading score. After loading, it just stops further downloads (e.g. a video).
+- **Why count connections, not requests:** inside an HTTPS tunnel the proxy only sees encrypted bytes, so it can't count requests. A browser opens one tunnel per site (or a few), and many requests travel through each.
+- **The connection limit also protects other people:** without it, a submitted page could make our server send thousands of requests to some third-party site.
+- **Tests:** proxy passes a 2 MB download under a 3 MB limit and cuts it under a 1 MB limit; refuses a third connection with a limit of 2; real-browser tests for the frozen page and a page with a 3 MB image. Each scanner test fails with its fix removed (checked).
+- **Real sites still fine:** GOV.UK and the portfolio rescanned normally, 100 each.

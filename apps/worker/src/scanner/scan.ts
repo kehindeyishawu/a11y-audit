@@ -1,7 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Result as AxeRuleResult } from "axe-core";
 import type { Browser } from "playwright";
-import { startEgressProxy } from "./egress-proxy.ts";
+import { startEgressProxy, type EgressLimits } from "./egress-proxy.ts";
 import { calculateScore, classifyRule } from "./score.ts";
 import { IMPACTS, type Impact, type Issue, type ScanResult } from "./types.ts";
 import { checkUrl, type GuardOptions } from "./url-guard.ts";
@@ -21,9 +21,11 @@ import { checkUrl, type GuardOptions } from "./url-guard.ts";
 // reuses it, while every scan gets its own context (like a private window:
 // no cookies or storage shared between scans).
 
-export interface ScanOptions extends GuardOptions {
+export interface ScanOptions extends GuardOptions, EgressLimits {
   /** Give up on loading the page after this long (ms). */
   navigationTimeoutMs?: number;
+  /** Stop the whole scan (loading + waiting + axe) after this long (ms). */
+  maxScanMs?: number;
   /** Max examples kept per issue. */
   maxExamplesPerIssue?: number;
 }
@@ -38,11 +40,14 @@ export class ScanFailedError extends Error {
   override name = "ScanFailedError";
 }
 
-const DEFAULTS = { navigationTimeoutMs: 30_000, maxExamplesPerIssue: 5 };
+// maxScanMs must stay well under the worker's "stuck scan" recovery time
+// (5 minutes, queue-runner.ts), so a slow scan is stopped here, with a clear
+// message, long before it could be mistaken for a crashed worker.
+const DEFAULTS = { navigationTimeoutMs: 30_000, maxScanMs: 60_000, maxExamplesPerIssue: 5 };
 const MAX_HTML_LENGTH = 300;
 
 export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOptions = {}): Promise<ScanResult> {
-  const { navigationTimeoutMs, maxExamplesPerIssue } = { ...DEFAULTS, ...options };
+  const { navigationTimeoutMs, maxScanMs, maxExamplesPerIssue } = { ...DEFAULTS, ...options };
   const started = Date.now();
 
   // 1. Refuse unsafe URLs before the browser touches them.
@@ -66,17 +71,36 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
     viewport: { width: 1280, height: 800 },
   });
 
+  // The overall time limit. Loading has its own timeout, but axe itself, or a
+  // page that keeps the browser busy, could otherwise hold the worker's only
+  // browser for ever. Closing the context stops everything running in it:
+  // whatever step was in progress fails, and the catch below explains why.
+  let timedOut = false;
+  const deadline = setTimeout(() => {
+    timedOut = true;
+    context.close().catch(() => {});
+  }, maxScanMs - (Date.now() - started));
+
   try {
     const page = await context.newPage();
     let response: Awaited<ReturnType<typeof page.goto>> = null;
     try {
       response = await page.goto(verdict.url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
     } catch (error) {
+      if (timedOut) throw error; // explained below
+      const tooBig = proxy.limitExceeded();
+      if (tooBig) throw new ScanFailedError(`The page is too big to scan: ${tooBig}.`);
       // If the proxy refused something, that's almost certainly why loading failed.
       const blocked = proxy.firstBlockedReason();
       if (blocked) throw new ScanBlockedError(`Blocked an unsafe address during the scan: ${blocked}`);
       throw new ScanFailedError(`The page could not be loaded: ${firstLine(error)}`);
     }
+    // Past a size limit, the proxy cut the downloads, so the page may have
+    // "loaded" with parts missing. Scoring half a page would be misleading.
+    // (After loading, the limit just stops further downloads, e.g. a video.)
+    const tooBig = proxy.limitExceeded();
+    if (tooBig) throw new ScanFailedError(`The page is too big to scan: ${tooBig}.`);
+
     // A blocked redirect doesn't make loading fail: the browser just shows the
     // proxy's "403 Forbidden" answer. If that's where we ended up, report the
     // block instead of scanning the refusal page.
@@ -135,7 +159,13 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
       needsReviewRuleCount: axe.incomplete.length,
       axeVersion: axe.testEngine.version,
     };
+  } catch (error) {
+    if (timedOut) {
+      throw new ScanFailedError(`The scan took longer than ${Math.round(maxScanMs / 1000)} seconds and was stopped.`);
+    }
+    throw error;
   } finally {
+    clearTimeout(deadline);
     // Always clean up, even after an error, or memory leaks scan by scan.
     await context.close();
     await proxy.close();

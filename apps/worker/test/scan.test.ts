@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { launchBrowser } from "../src/scanner/browser.ts";
-import { ScanBlockedError, scanUrl } from "../src/scanner/scan.ts";
+import { ScanBlockedError, ScanFailedError, scanUrl } from "../src/scanner/scan.ts";
 
 // End-to-end tests with a real headless browser against pages served from this
 // machine. The scanner normally refuses 127.0.0.1 (it's "the server itself"),
@@ -39,6 +39,26 @@ beforeAll(async () => {
     if (req.url === "/missing") {
       res.writeHead(404, { "Content-Type": "text/html" });
       return res.end('<!doctype html><html lang="en"><head><title>Not found</title></head><body><main><h1>404</h1></main></body></html>');
+    }
+    if (req.url === "/freezes-after-load") {
+      // Loads normally, then locks up the page's JavaScript for ever. The
+      // loading timeout can't catch this: loading already succeeded.
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return res.end(
+        '<!doctype html><html lang="en"><head><title>Frozen</title></head><body><main><h1>Frozen</h1></main>' +
+          '<script>addEventListener("load", () => setTimeout(() => { for (;;) {} }, 0))</script></body></html>',
+      );
+    }
+    if (req.url === "/big-image.png") {
+      res.writeHead(200, { "Content-Type": "image/png" });
+      return res.end(Buffer.alloc(3 * 1024 * 1024));
+    }
+    if (req.url === "/heavy") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return res.end(
+        '<!doctype html><html lang="en"><head><title>Heavy</title></head><body><main><h1>Heavy</h1>' +
+          '<img alt="A large picture" src="/big-image.png"></main></body></html>',
+      );
     }
     if (req.url === "/should-never-be-hit") {
       forbiddenHits.count += 1;
@@ -136,6 +156,24 @@ describe("scanUrl (real browser)", () => {
 
   it("refuses to score an error page (404) as if it were the real page", async () => {
     await expect(scanUrl(browser, `${baseUrl}/missing`, testOptions())).rejects.toThrow(/HTTP 404/);
+  }, 30_000);
+
+  it("stops a scan that runs past the overall time limit, even after the page has loaded", async () => {
+    const started = Date.now();
+    const error = await scanUrl(browser, `${baseUrl}/freezes-after-load`, { ...testOptions(), maxScanMs: 3000 }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ScanFailedError);
+    expect((error as Error).message).toMatch(/took longer than 3 seconds/);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 30_000);
+
+  it("refuses to score a page that is over the download limit", async () => {
+    const error = await scanUrl(browser, `${baseUrl}/heavy`, { ...testOptions(), maxDownloadBytes: 1024 * 1024 }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ScanFailedError);
+    expect((error as Error).message).toMatch(/too big to scan: it downloaded more than 1 MB/);
   }, 30_000);
 
   it("never lets the browser reach localhost around the proxy", async () => {
