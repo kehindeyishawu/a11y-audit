@@ -190,6 +190,20 @@ describe("dashboard queries", () => {
     expect(history?.scans.map((s) => s.id)).toEqual([second.scanId, first.scanId]);
   });
 
+  it("counts each finished scan's best-practice suggestions for the history table", async () => {
+    const first = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    const suggestion = { ruleId: "region", kind: "best-practice" as const, impact: "moderate" as const, help: "Landmarks", description: "d", helpUrl: "https://x/r", tags: ["best-practice"], elementCount: 2, examples: [] };
+    await completeScan(t.db, first.scanId, outcome({ issues: [...outcome().issues, suggestion] }));
+    const second = await enqueueScan(t.db, "https://example.com/"); // not done: no count yet
+
+    const history = await getPageHistory(t.db, first.pageId);
+    expect(history?.scans.map((s) => [s.id, s.suggestionCount])).toEqual([
+      [second.scanId, null],
+      [first.scanId, 1],
+    ]);
+  });
+
   it("recognises well-formed ids only", () => {
     expect(isUuid("197d18c4-c952-4a7c-99a4-2204ecfcb713")).toBe(true);
     expect(isUuid("1 OR 1=1")).toBe(false);

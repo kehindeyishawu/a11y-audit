@@ -303,6 +303,14 @@ export async function getPageHistory(db: Db, pageId: string) {
       seriousCount: scans.seriousCount,
       moderateCount: scans.moderateCount,
       minorCount: scans.minorCount,
+      // Best-practice rules failed: shown beside the score, never part of it.
+      // Null until the scan is done, like the counts above.
+      // Written as plain SQL with table names spelled out: Drizzle prints
+      // scans.id as a bare "id", which inside the subquery would mean
+      // issues.id, and the count would always be 0 (caught by a test).
+      suggestionCount: sql<number | null>`CASE WHEN scans.status = 'done' THEN
+        (SELECT count(*)::int FROM issues WHERE issues.scan_id = scans.id AND issues.kind = 'best-practice')
+      END`,
     })
     .from(scans)
     .where(eq(scans.pageId, pageId))
