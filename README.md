@@ -19,7 +19,7 @@ Submit a website's address, and a background worker scans it for accessibility p
 
 1. A URL is submitted on the dashboard. The web app saves a **job** in the database and replies straight away (a scan can take 5–30 seconds, too long to keep a page waiting).
 2. The web app tells the **worker** there is new work. The worker claims the job from the database queue, opens the page in headless Chromium with Playwright, and runs axe-core on it.
-3. The worker stores the issues and a score, and marks the job done (or failed, with the reason).
+3. The worker stores the issues and a score, and marks the job done (or failed, with the reason). Only failed **WCAG** rules lower the score; axe-core's best-practice rules are shown as suggestions.
 4. The dashboard shows the results and each site's history.
 
 ## Tech stack
@@ -118,6 +118,7 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 - **"DATABASE_URL is not set":** copy `.env.example` to `.env`.
 - **The dashboard shows an error about `DATABASE_URL`:** `apps/web/.env` is missing; create the link shown above.
 - **A scan stays "queued":** the worker isn't running (`npm run worker`), or it's busy with an earlier scan. Its log shows which.
+- **The dashboard shows "Cannot read properties of undefined" after a schema change:** the development server keeps one database connection across reloads, and it still has the old schema. Restart `npm run dev:web` after `npm run db:migrate`.
 - **A scan is "Refused":** the URL guard or the egress proxy blocked it; the message says why. Ports other than 80/443, `localhost` and private addresses are refused on purpose.
 
 ## Milestones

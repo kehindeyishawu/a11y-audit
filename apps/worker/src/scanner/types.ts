@@ -5,6 +5,14 @@
 export type Impact = "critical" | "serious" | "moderate" | "minor";
 export const IMPACTS: readonly Impact[] = ["critical", "serious", "moderate", "minor"];
 
+/**
+ * - "wcag": the rule checks a WCAG success criterion, the accessibility
+ *   standard laws and contracts refer to. Failing it lowers the score.
+ * - "best-practice": axe-core's extra advice (e.g. "put all content inside
+ *   landmarks"). Shown as a suggestion; it does not lower the score.
+ */
+export type IssueKind = "wcag" | "best-practice";
+
 /** One example of an element on the page that breaks a rule. */
 export interface IssueExample {
   /** CSS selector pointing to the element */
@@ -17,6 +25,8 @@ export interface IssueExample {
 export interface Issue {
   /** axe rule id, e.g. "image-alt" */
   ruleId: string;
+  /** A WCAG failure, or a best-practice suggestion (see IssueKind) */
+  kind: IssueKind;
   impact: Impact;
   /** Short summary of what's wrong, e.g. "Images must have alternative text" */
   help: string;
@@ -42,7 +52,7 @@ export interface ScanResult {
   durationMs: number;
   /** 0-100, see score.ts for exactly how it's calculated */
   score: number;
-  /** Failed rules per impact level */
+  /** Failed WCAG rules per impact level (suggestions not included) */
   counts: Record<Impact, number>;
   issues: Issue[];
   /** Rules the page passed */

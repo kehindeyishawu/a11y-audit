@@ -15,19 +15,20 @@ interface IssueRow {
 
 // Failed rules, grouped under one heading per impact level (most serious
 // first), so the page's heading structure doubles as a table of contents for
-// screen-reader users.
-export function IssueList({ issues }: { issues: IssueRow[] }) {
+// screen-reader users. Used twice on a results page (WCAG problems, then
+// suggestions), so `idPrefix` keeps the heading ids unique.
+export function IssueList({ issues, idPrefix, emptyText }: { issues: IssueRow[]; idPrefix: string; emptyText: string }) {
   const groups = (Object.keys(IMPACT_LABEL) as Impact[])
     .map((impact) => ({ impact, items: issues.filter((issue) => issue.impact === impact) }))
     .filter((group) => group.items.length > 0);
 
   if (groups.length === 0) {
-    return <p>No automatically detectable problems were found.</p>;
+    return <p>{emptyText}</p>;
   }
 
   return groups.map(({ impact, items }) => (
-    <section key={impact} aria-labelledby={`impact-${impact}`}>
-      <h3 id={`impact-${impact}`} className={`impact-label impact-${impact}`} style={{ margin: "1.5rem 0 0.75rem" }}>
+    <section key={impact} aria-labelledby={`${idPrefix}-${impact}`}>
+      <h3 id={`${idPrefix}-${impact}`} className={`impact-label impact-${impact}`} style={{ margin: "1.5rem 0 0.75rem" }}>
         {IMPACT_LABEL[impact]} ({items.length} {items.length === 1 ? "rule" : "rules"})
       </h3>
       {items.map((issue) => (

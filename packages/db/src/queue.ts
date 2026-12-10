@@ -131,12 +131,14 @@ export interface ScanOutcome {
   pageTitle: string;
   durationMs: number;
   score: number;
+  /** Failed WCAG rules per impact (suggestions not included) */
   counts: { critical: number; serious: number; moderate: number; minor: number };
   passedRuleCount: number;
   needsReviewRuleCount: number;
   axeVersion: string;
   issues: {
     ruleId: string;
+    kind: "wcag" | "best-practice";
     impact: "critical" | "serious" | "moderate" | "minor";
     help: string;
     description: string;

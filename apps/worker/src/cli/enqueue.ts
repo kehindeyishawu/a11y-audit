@@ -26,7 +26,12 @@ try {
   for (let i = 0; i < 60; i++) {
     const scan = await getScan(db, scanId);
     if (!scan || scan.status === "done" || scan.status === "failed") {
-      console.log(scan?.status === "done" ? `Done: score ${scan.score}/100, ${scan.issues.length} failed rules` : `Failed: ${scan?.error}`);
+      if (scan?.status === "done") {
+        const suggestions = scan.issues.filter((issue) => issue.kind === "best-practice").length;
+        console.log(`Done: score ${scan.score}/100, ${scan.issues.length - suggestions} failed WCAG rules, ${suggestions} suggestions`);
+      } else {
+        console.log(`Failed: ${scan?.error}`);
+      }
       break;
     }
     process.stdout.write(`${scan.status}... `);

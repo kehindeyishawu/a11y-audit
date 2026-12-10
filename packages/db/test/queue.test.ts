@@ -38,8 +38,8 @@ const outcome = (overrides: Partial<ScanOutcome> = {}): ScanOutcome => ({
   needsReviewRuleCount: 2,
   axeVersion: "4.14.1",
   issues: [
-    { ruleId: "color-contrast", impact: "serious", help: "Contrast", description: "d", helpUrl: "https://x/cc", tags: ["wcag2aa"], elementCount: 3, examples: [{ selector: "p", html: "<p>" }] },
-    { ruleId: "image-alt", impact: "critical", help: "Alt text", description: "d", helpUrl: "https://x/ia", tags: ["wcag2a"], elementCount: 2, examples: [] },
+    { ruleId: "color-contrast", kind: "wcag", impact: "serious", help: "Contrast", description: "d", helpUrl: "https://x/cc", tags: ["wcag2aa"], elementCount: 3, examples: [{ selector: "p", html: "<p>" }] },
+    { ruleId: "image-alt", kind: "wcag", impact: "critical", help: "Alt text", description: "d", helpUrl: "https://x/ia", tags: ["wcag2a"], elementCount: 2, examples: [] },
   ],
   ...overrides,
 });
