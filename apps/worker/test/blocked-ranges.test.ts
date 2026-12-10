@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBlockedAddress } from "../src/scanner/blocked-ranges.js";
+import { isBlockedAddress } from "../src/scanner/blocked-ranges.ts";
 
 describe("isBlockedAddress", () => {
   it.each([

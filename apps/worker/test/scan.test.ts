@@ -3,8 +3,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { launchBrowser } from "../src/scanner/browser.js";
-import { ScanBlockedError, scanUrl } from "../src/scanner/scan.js";
+import { launchBrowser } from "../src/scanner/browser.ts";
+import { ScanBlockedError, scanUrl } from "../src/scanner/scan.ts";
 
 // End-to-end tests with a real headless browser against pages served from this
 // machine. The scanner normally refuses 127.0.0.1 (it's "the server itself"),
@@ -25,6 +25,16 @@ beforeAll(async () => {
       // An attack: a public-looking page that redirects to the cloud metadata service.
       res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data/" });
       return res.end();
+    }
+    if (req.url === "/fade-in") {
+      // White on dark red is fine (about 7:1), but only once the 1-second fade-in has finished.
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return res.end(
+        '<!doctype html><html lang="en"><head><title>Fade</title><style>' +
+          "@keyframes fade { from { opacity: 0.3 } to { opacity: 1 } }" +
+          "a { animation: fade 1s ease-out both; color: #fff; background: #a3121d; padding: 8px }" +
+          '</style></head><body><main><h1>Fade</h1><a href="#x">Get in touch</a></main></body></html>',
+      );
     }
     if (req.url === "/missing") {
       res.writeHead(404, { "Content-Type": "text/html" });
@@ -108,6 +118,11 @@ describe("scanUrl (real browser)", () => {
     const result = await scanUrl(browser, `${baseUrl}/image-from-internal`, testOptions());
     // The page itself was fine and was scanned; only the internal image request was refused.
     expect(result.pageTitle).toBe("Probe");
+  }, 30_000);
+
+  it("waits for fade-in animations before measuring colour contrast", async () => {
+    const result = await scanUrl(browser, `${baseUrl}/fade-in`, testOptions());
+    expect(result.issues.map((i) => i.ruleId)).not.toContain("color-contrast");
   }, 30_000);
 
   it("refuses to score an error page (404) as if it were the real page", async () => {

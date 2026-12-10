@@ -9,12 +9,12 @@
 
 import { createDatabase, databaseUrlFromEnv } from "@a11y-audit/db";
 import type { Browser } from "playwright";
-import { launchBrowser } from "./scanner/browser.js";
-import { scanOptionsFromEnv } from "./scanner/config.js";
-import { scanUrl } from "./scanner/scan.js";
-import { log } from "./worker/log.js";
-import { createQueueRunner } from "./worker/queue-runner.js";
-import { startWakeServer } from "./worker/wake-server.js";
+import { launchBrowser } from "./scanner/browser.ts";
+import { scanOptionsFromEnv } from "./scanner/config.ts";
+import { scanUrl } from "./scanner/scan.ts";
+import { log } from "./worker/log.ts";
+import { createQueueRunner } from "./worker/queue-runner.ts";
+import { startWakeServer } from "./worker/wake-server.ts";
 
 const PORT = Number(process.env.WORKER_PORT ?? 4000);
 const SAFETY_NET_INTERVAL_MS = 5 * 60_000;

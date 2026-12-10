@@ -2,7 +2,7 @@
 
 Submit a website's address, and a background worker scans it for accessibility problems with [axe-core](https://github.com/dequelabs/axe-core) in a real headless browser. Results are stored in PostgreSQL, and a dashboard shows each site's issues, grouped by how severely they affect users, and how its score changes over time.
 
-**Status: in progress.** The scanner, database, job queue and worker service work and are tested (M2a, M2b); the dashboard is next. See [Milestones](#milestones).
+**Status: in progress.** The app works end to end locally (milestone M2): submit a URL in the dashboard, the worker scans it, and the results and score history appear. Deployment is next. See [Milestones](#milestones).
 
 ## How it will work
 
@@ -43,7 +43,9 @@ The folders fill in as the milestones are built.
 
 | Path | What it will hold |
 |---|---|
-| `apps/web/` | Next.js dashboard and API |
+| `apps/web/src/app/` | Next.js pages: `/` (submit + list), `/scans/[id]` (live status and results), `/pages/[id]` (score history); `actions.ts` (the submit form's server code) |
+| `apps/web/src/components/` | `SubmitForm`, `StatusPoller` (refreshes while a scan runs), `IssueList`, `ScoreHistoryChart` |
+| `apps/web/src/lib/` | Database connection, worker doorbell, display helpers |
 | `apps/worker/` | The scanner worker: claims jobs, runs Playwright and axe-core, stores results |
 | `apps/worker/src/scanner/` | `scan.ts` (runs one scan), `url-guard.ts` + `blocked-ranges.ts` (which addresses are safe), `egress-proxy.ts` (enforces it during the scan), `score.ts` (0–100 score), `types.ts` (result shape) |
 | `apps/worker/src/main.ts` | The worker service: starts Chromium, listens for the doorbell, runs the queue |
@@ -75,12 +77,14 @@ npm test                           # run all tests (needs the database running)
 npm run typecheck                  # check types without building
 ```
 
-Try the queue and worker by hand, in two terminals:
+Run the app, in two terminals:
 
 ```bash
-npm run worker                               # terminal 1: the worker service (Ctrl+C stops it cleanly)
-npm run enqueue -- https://example.com       # terminal 2: queue a scan, ring the doorbell, show progress
+npm run worker      # terminal 1: the worker service (Ctrl+C stops it cleanly)
+npm run dev:web     # terminal 2: the dashboard at http://localhost:3000
 ```
+
+The web app reads the same root `.env` through a link at `apps/web/.env` (create it once with `ln -s ../../.env apps/web/.env`). From the terminal instead of the dashboard: `npm run enqueue -- https://example.com` queues a scan and shows its progress.
 
 Or skip the queue and scan one page directly: `npm run scan -- https://example.com` (add `--json` for the full result).
 
@@ -112,6 +116,7 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 - **A scan fails with "answered with an error (HTTP 4xx/5xx)":** the site returned an error page instead of the real page (not found, server error, or a proxy refusing it). Error pages are never scored.
 - **Tests fail with "Can't reach the test PostgreSQL":** the database isn't running. Run `npm run db:up`.
 - **"DATABASE_URL is not set":** copy `.env.example` to `.env`.
+- **The dashboard shows an error about `DATABASE_URL`:** `apps/web/.env` is missing; create the link shown above.
 - **A scan stays "queued":** the worker isn't running (`npm run worker`), or it's busy with an earlier scan. Its log shows which.
 - **A scan is "Refused":** the URL guard or the egress proxy blocked it; the message says why. Ports other than 80/443, `localhost` and private addresses are refused on purpose.
 
@@ -119,10 +124,10 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 
 - [x] **M0.** Project setup: repo, README, build journal, concept notes
 - [ ] **M1.** AWS account safety: budget alerts, MFA, a non-root admin user
-- [ ] **M2.** App working locally
+- [x] **M2.** App working locally
   - [x] **M2a.** Scanner core: Playwright + axe-core, score, SSRF protection, tests
   - [x] **M2b.** Database (PostgreSQL + Drizzle), job queue and worker service
-  - [ ] **M2c.** Dashboard
+  - [x] **M2c.** Dashboard (checked with axe in light and dark mode, by keyboard, and at 320px)
 - [ ] **M3.** First deployment on AWS: EC2, security group, CloudFront HTTPS
 - [ ] **M3.5.** Open to the public: SSRF protection, rate limits, private result links
 - [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback

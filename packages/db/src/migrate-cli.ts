@@ -1,6 +1,6 @@
 // npm run db:migrate: bring the database at DATABASE_URL up to date.
-import { createDatabase, databaseUrlFromEnv } from "./client.js";
-import { runMigrations } from "./migrate.js";
+import { createDatabase, databaseUrlFromEnv } from "./client.ts";
+import { runMigrations } from "./migrate.ts";
 
 const { db, close } = createDatabase(databaseUrlFromEnv(), { maxConnections: 1 });
 try {

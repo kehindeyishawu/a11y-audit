@@ -7,8 +7,8 @@ import {
   type Db,
   type ScanOutcome,
 } from "@a11y-audit/db";
-import { ScanBlockedError, ScanFailedError } from "../scanner/scan.js";
-import type { Logger } from "./log.js";
+import { ScanBlockedError, ScanFailedError } from "../scanner/scan.ts";
+import type { Logger } from "./log.ts";
 
 // The worker's main loop: take queued scans one at a time and run them until
 // the queue is empty.

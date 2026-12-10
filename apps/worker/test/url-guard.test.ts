@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkUrl, type Resolver } from "../src/scanner/url-guard.js";
+import { checkUrl, type Resolver } from "../src/scanner/url-guard.ts";
 
 // A fake DNS: tests decide what each hostname resolves to, so they never touch
 // the real network and always behave the same.

@@ -142,3 +142,30 @@ The development sandbox has no DNS and no direct internet access: every connecti
 
 ### First real scan
 The live portfolio site: 100/100, 41 rules passed, 1 needing manual review.
+
+---
+
+## 2026-12-10: Dashboard (M2c), and M2 complete
+
+### Built
+- **Home:** submit form and the list of scanned pages with their last score.
+- **Scan page:** live status (refreshes every 2 seconds while queued or running, announced to screen readers), then score, failed rules by impact, and the issues grouped by impact with example elements and fix links.
+- **History page:** score over time as a line chart, plus a table of every scan.
+- The form is a Server Action, so it works even before the page's JavaScript loads. "example.com" without `https://` is accepted.
+
+### Accessibility of the dashboard itself
+- Skip link, landmarks, one `h1` per page, headings in order (impact groups are `h3`, issues `h4`), labelled field with hint and error tied to it (`aria-describedby`, `aria-invalid`, `role="alert"`), visible focus ring, reduced-motion support, light and dark colour schemes.
+- Impact colours are status colours shown only as a marker beside the word, never alone. The chart line colour was checked with a palette validator for both schemes. The chart has a text summary for screen readers, and the full data is in the table.
+- Checked: axe (WCAG 2.2 AA + best practices) on every page in light and dark mode, no violations; keyboard path (skip link → form field); no sideways scrolling at 320 and 390 px.
+
+### Problems and fixes
+- **False contrast failure on a real site.** The portfolio's red "Get in touch" button scored as failing contrast in some scans and not others. The measured colours (#f5cfd3 on #e26e79) were the button **mid fade-in**. The scanner now waits up to 3 s for animations with an end to finish before running axe (endless ones are skipped). Confirmed on the real page (23 running animations at load, 0 contrast failures after waiting) and with a test page whose test fails without the wait. The first history point (93) is that false result; it's kept in the local data as a record.
+- **Next.js couldn't resolve `./client.js` imports** in the shared database package (its bundler doesn't map `.js` to `.ts` like Node's TypeScript tools do). All relative imports now name the real `.ts` file, with TypeScript's `rewriteRelativeImportExtensions`, one rule for the whole repo.
+- **The bundler tried to package the migrations folder** because `migrate.ts` refers to it with `new URL(..., import.meta.url)`. Migrations moved to their own entry point, `@a11y-audit/db/migrate`, which the web app never imports.
+- **Chart text was unreadable on phones**: the SVG was drawn 640 units wide and shrunk, so 12px labels became about 5px. It now draws at its real on-screen width. The tooltip also spilled out of the card near the edges, and the axis showed "10 Dec" twice for same-day history; both fixed after looking at screenshots.
+
+### Not done yet (by plan)
+- No login: submissions must be admin-only before the app is deployed (M3).
+
+### Next
+M3: first deployment. The cloud provider depends on the AWS account review.

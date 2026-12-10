@@ -1,6 +1,6 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import * as schema from "./schema.js";
+import * as schema from "./schema.ts";
 
 // Opens a connection to PostgreSQL. The same code talks to the local Docker
 // database and to Neon: only the DATABASE_URL differs.

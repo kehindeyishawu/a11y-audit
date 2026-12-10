@@ -1,0 +1,361 @@
+/*
+  One small stylesheet for the whole dashboard. Colours are named by role
+  (--text-secondary, --series-1...), so dark mode only swaps values here.
+
+  Accessibility choices that live in CSS:
+  - every text colour meets WCAG AA contrast on its background (4.5:1);
+  - a clearly visible focus ring for keyboard users (:focus-visible);
+  - no animation for people who ask their system for reduced motion.
+*/
+:root {
+  color-scheme: light;
+  --surface-0: #f6f6f4; /* page background */
+  --surface-1: #ffffff; /* cards and the chart */
+  --border: #d4d4d0;
+  --text-primary: #191919;
+  --text-secondary: #595959; /* 7:1 on white */
+  --link: #1a5fb4;
+  --focus: #1a5fb4;
+  --series-1: #257de0; /* chart line, validated colour */
+  --grid: #e4e4e0;
+  /* Impact markers: reserved status colours, always next to a text label. */
+  --impact-critical: #dc3c3d;
+  --impact-serious: #f18a59;
+  --impact-moderate: #fbb315;
+  --impact-minor: #9c9c9c;
+  --error: #b3261e;
+  --radius: 8px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-0: #111111;
+    --surface-1: #191919;
+    --border: #3a3a3a;
+    --text-primary: #efefef;
+    --text-secondary: #b0b0b0;
+    --link: #8ab4f8;
+    --focus: #8ab4f8;
+    --series-1: #338ced;
+    --grid: #2c2c2c;
+    --impact-minor: #8a8a8a;
+    --error: #f2b8b5;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-0);
+  color: var(--text-primary);
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.15em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Hidden until focused: lets keyboard users jump past the header. */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -100px;
+  padding: 0.5rem 1rem;
+  background: var(--surface-1);
+  border: 2px solid var(--focus);
+  border-radius: var(--radius);
+  z-index: 10;
+}
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* Visible only to screen readers. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.site-header,
+.site-footer {
+  padding: 1rem 1.25rem;
+}
+.site-header {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-1);
+}
+.site-header a {
+  color: var(--text-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+.site-footer {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+main,
+.site-footer > p {
+  max-width: 60rem;
+  margin: 0 auto;
+}
+main {
+  padding: 1.5rem 1.25rem 3rem;
+}
+
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere; /* long URLs in headings must wrap, not overflow */
+}
+h2 {
+  font-size: 1.25rem;
+  margin: 2rem 0 0.75rem;
+}
+h3 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+
+.lede,
+.muted {
+  color: var(--text-secondary);
+}
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+}
+
+/* ----- Form ----- */
+.scan-form label {
+  display: block;
+  font-weight: 600;
+}
+.scan-form .hint {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0.5rem;
+}
+.scan-form .row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.scan-form input {
+  flex: 1 1 18rem;
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--text-secondary); /* 3:1+ so the field's edge is visible */
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+.scan-form input[aria-invalid="true"] {
+  border: 2px solid var(--error);
+}
+.field-error {
+  color: var(--error);
+  font-weight: 600;
+  margin: 0.5rem 0 0;
+}
+
+button,
+.button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.6rem 1.1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--text-primary);
+  background: var(--text-primary);
+  color: var(--surface-1);
+  cursor: pointer;
+}
+button[aria-disabled="true"] {
+  opacity: 0.7;
+  cursor: progress;
+}
+.button-secondary {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+/* ----- Lists and tables ----- */
+.page-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.page-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.page-list a {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.table-wrap {
+  overflow-x: auto; /* small screens scroll the table, not the page */
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9375rem;
+}
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 0.5rem;
+}
+th,
+td {
+  text-align: left;
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+td.num,
+th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----- Score and impact ----- */
+.score {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.score small {
+  font-size: 1rem;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+}
+.impact-counts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.impact-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* The colour marker: a small square beside the word, never the only signal. */
+.impact-label::before {
+  content: "";
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  background: var(--marker);
+  flex: none;
+}
+.impact-critical { --marker: var(--impact-critical); }
+.impact-serious { --marker: var(--impact-serious); }
+.impact-moderate { --marker: var(--impact-moderate); }
+.impact-minor { --marker: var(--impact-minor); }
+
+.issue {
+  margin-bottom: 0.75rem;
+}
+.issue-meta {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  margin: 0 0 0.5rem;
+}
+.issue details {
+  margin-top: 0.5rem;
+}
+.issue summary {
+  cursor: pointer;
+  color: var(--link);
+}
+.issue pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-0);
+  border-radius: 4px;
+  padding: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.status-banner {
+  font-weight: 600;
+}
+.error-text {
+  color: var(--error);
+}
+
+/* ----- Chart ----- */
+.chart {
+  position: relative;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+  height: 220px; /* drawn at its real size; see ScoreHistoryChart */
+  overflow: visible;
+}
+.chart-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.8125rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 12px));
+}
+.chart-tooltip[data-align="start"] {
+  transform: translate(-12px, calc(-100% - 12px));
+}
+.chart-tooltip[data-align="end"] {
+  transform: translate(calc(-100% + 12px), calc(-100% - 12px));
+}
+.chart-tooltip strong {
+  font-size: 1rem;
+}

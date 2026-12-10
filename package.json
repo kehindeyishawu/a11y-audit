@@ -20,6 +20,8 @@
     "db:migrate": "node --env-file-if-exists=.env node_modules/.bin/tsx packages/db/src/migrate-cli.ts",
     "worker": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/main.ts",
     "enqueue": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/cli/enqueue.ts",
-    "scan": "npm run scan --workspace=@a11y-audit/worker --"
+    "scan": "npm run scan --workspace=@a11y-audit/worker --",
+    "dev:web": "npm run dev --workspace=@a11y-audit/web",
+    "build": "npm run build --workspaces --if-present"
   }
 }

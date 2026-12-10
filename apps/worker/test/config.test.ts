@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scanOptionsFromEnv } from "../src/scanner/config.js";
+import { scanOptionsFromEnv } from "../src/scanner/config.ts";
 
 describe("scanOptionsFromEnv", () => {
   it("uses full checks by default", () => {

@@ -1,9 +1,9 @@
 import { claimNextScan, enqueueScan, getScan, type ScanOutcome } from "@a11y-audit/db";
 import { createTestDatabase, type TestDatabase } from "@a11y-audit/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ScanBlockedError } from "../src/scanner/scan.js";
-import type { Logger } from "../src/worker/log.js";
-import { createQueueRunner } from "../src/worker/queue-runner.js";
+import { ScanBlockedError } from "../src/scanner/scan.ts";
+import type { Logger } from "../src/worker/log.ts";
+import { createQueueRunner } from "../src/worker/queue-runner.ts";
 
 // The worker loop with a FAKE scanner (no browser) and a REAL database, to
 // check the order of work, error handling and the "rang while busy" case.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateScore } from "../src/scanner/score.js";
+import { calculateScore } from "../src/scanner/score.ts";
 
 describe("calculateScore", () => {
   it("gives 100 when no rules fail", () => {

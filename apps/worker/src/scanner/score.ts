@@ -1,4 +1,4 @@
-import type { Impact, Issue } from "./types.js";
+import type { Impact, Issue } from "./types.ts";
 
 // Turns a scan's issues into a single 0-100 number for the dashboard and the
 // history chart.

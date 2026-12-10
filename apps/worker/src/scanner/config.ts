@@ -1,4 +1,4 @@
-import type { ScanOptions } from "./scan.js";
+import type { ScanOptions } from "./scan.ts";
 
 // Scanner settings that come from the environment.
 //

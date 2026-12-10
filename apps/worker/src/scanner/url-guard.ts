@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { isBlockedAddress } from "./blocked-ranges.js";
+import { isBlockedAddress } from "./blocked-ranges.ts";
 
 // Decides whether a URL is safe for the scanner to open (SSRF protection).
 //

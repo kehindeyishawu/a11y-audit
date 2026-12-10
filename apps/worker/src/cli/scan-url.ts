@@ -5,9 +5,9 @@
 //   npm run scan -- https://example.com
 //   npm run scan -- https://example.com --json    (full result as JSON)
 
-import { launchBrowser } from "../scanner/browser.js";
-import { scanOptionsFromEnv } from "../scanner/config.js";
-import { ScanBlockedError, scanUrl } from "../scanner/scan.js";
+import { launchBrowser } from "../scanner/browser.ts";
+import { scanOptionsFromEnv } from "../scanner/config.ts";
+import { ScanBlockedError, scanUrl } from "../scanner/scan.ts";
 
 const args = process.argv.slice(2);
 const url = args.find((a) => !a.startsWith("--"));
