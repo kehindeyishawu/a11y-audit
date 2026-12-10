@@ -2,7 +2,7 @@
 
 Submit a website's address, and a background worker scans it for accessibility problems with [axe-core](https://github.com/dequelabs/axe-core) in a real headless browser. Results are stored in PostgreSQL, and a dashboard shows each site's issues, grouped by how severely they affect users, and how its score changes over time.
 
-**Status: in progress.** The app works end to end locally (milestone M2): submit a URL in the dashboard, the worker scans it, and the results and score history appear. Deployment is next. See [Milestones](#milestones).
+**Status: in progress.** The app works end to end locally (milestone M2): submit a URL in the dashboard, the worker scans it, and the results and score history appear. Next: the protections that make it safe for the public (M2.5), then deployment. See [Milestones](#milestones).
 
 ## How it will work
 
@@ -128,8 +128,8 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
   - [x] **M2a.** Scanner core: Playwright + axe-core, score, SSRF protection, tests
   - [x] **M2b.** Database (PostgreSQL + Drizzle), job queue and worker service
   - [x] **M2c.** Dashboard (checked with axe in light and dark mode, by keyboard, and at 320px)
-- [ ] **M3.** First deployment on AWS: EC2, security group, CloudFront HTTPS
-- [ ] **M3.5.** Open to the public: SSRF protection, rate limits, private result links
+- [ ] **M2.5.** Public-ready, built locally: rate limits, daily and queue caps, private result links, showcase list, submissions on/off switch
+- [ ] **M3.** First deployment, open to the public: EC2 (or another free provider), security group, CloudFront HTTPS, server-side SSRF protections
 - [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback
 - [ ] **M5.** Monitoring: CloudWatch logs and alarms
 - [ ] **M6.** Case study, screenshots and demo video

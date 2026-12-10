@@ -169,3 +169,13 @@ The live portfolio site: 100/100, 41 rules passed, 1 needing manual review.
 
 ### Next
 M3: first deployment. The cloud provider depends on the AWS account review.
+
+---
+
+## 2026-12-10: No login; deploy only once public-ready
+
+- **Question:** does the app need a login screen? Submissions were going to be admin-only between the first deployment and opening to the public.
+- **Decision:** no login at all. The app stays on the development machine until the public protections are built and tested (new milestone **M2.5**), then the first deployment (**M3**) is also the public launch. Owner tasks such as choosing showcased sites are commands, not web pages.
+- **Why:** a login (sessions, password hashing, CSRF defences) is a lot of code that exists only to protect a short admin-only phase, and every piece of it is something to secure. Public visitors were always going to submit anonymously, with rate limits and caps. Without accounts there's also no session cookie, so CSRF largely stops applying.
+- **Safeguard:** a `SUBMISSIONS_ENABLED` switch. Deployments start with submissions off; once the server checks out (HTTPS, database, worker, logs), switch them on. They can be switched off again without a redeploy if anything misbehaves.
+- **Trade-off:** the live link comes a little later, since the protections come first.
