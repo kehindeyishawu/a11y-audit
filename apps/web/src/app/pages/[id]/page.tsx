@@ -77,6 +77,7 @@ export default async function PageHistoryPage({ params }: Props) {
                 <th scope="col" className="num">Serious</th>
                 <th scope="col" className="num">Moderate</th>
                 <th scope="col" className="num">Minor</th>
+                <th scope="col" className="num">Suggestions</th>
               </tr>
             </thead>
             <tbody>
@@ -91,6 +92,7 @@ export default async function PageHistoryPage({ params }: Props) {
                   <td className="num">{scan.seriousCount ?? "–"}</td>
                   <td className="num">{scan.moderateCount ?? "–"}</td>
                   <td className="num">{scan.minorCount ?? "–"}</td>
+                  <td className="num">{scan.suggestionCount ?? "–"}</td>
                 </tr>
               ))}
             </tbody>

@@ -52,6 +52,20 @@ export default async function ScanPage({ params }: Props) {
                 {scan.score}
                 <small>/100</small>
               </p>
+              {/* The best-practice mark: separate from the score on purpose, so
+                  the number always means "WCAG failures found" (see journal). */}
+              <p style={{ margin: "0.5rem 0 0" }}>
+                {suggestionCount === 0 ? (
+                  <strong>Best practices: all followed</strong>
+                ) : (
+                  <>
+                    Best practices:{" "}
+                    <a href="#suggestions">
+                      {suggestionCount} {suggestionCount === 1 ? "suggestion" : "suggestions"}
+                    </a>
+                  </>
+                )}
+              </p>
               <p className="muted" style={{ marginBottom: 0 }}>
                 <a href="#about-score">How the score works</a>
               </p>
@@ -73,8 +87,7 @@ export default async function ScanPage({ params }: Props) {
                 <br />
                 {scan.needsReviewRuleCount} need a person to check
                 <br />
-                <a href="#suggestions">{suggestionCount} {suggestionCount === 1 ? "suggestion" : "suggestions"}</a>
-                <br />
+
                 <span className="muted">
                   {scan.finishedAt && formatDateTime(scan.finishedAt)} · {((scan.durationMs ?? 0) / 1000).toFixed(1)} s · axe-core{" "}
                   {scan.axeVersion}
@@ -111,7 +124,7 @@ export default async function ScanPage({ params }: Props) {
             The score starts at 100 and loses points for each WCAG rule the page fails: 10 for critical, 7 for
             serious, 3 for moderate and 1 for minor, down to 0. It counts rules, not elements: 40 images missing
             text alternatives are one problem to fix. It is this tool&apos;s own measure for tracking change over time,
-            not an official rating. Suggestions (best practice) are listed but do not change the score.
+            not an official rating. Best-practice rules are shown next to the score instead: &quot;all followed&quot;, or the number of suggestions.
           </p>
         </>
       )}
