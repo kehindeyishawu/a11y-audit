@@ -84,3 +84,11 @@ M1: AWS account safety, before anything is created on AWS.
 
 ### Next
 M2b: Drizzle schema on Neon, the job queue and the worker loop.
+
+---
+
+## 2026-12-10: Local database in Docker, Neon only for the live app
+
+- **Decision:** develop against PostgreSQL 17 running in Docker on the development machine; use Neon only once the app is deployed.
+- **Why:** no account or internet needed to develop, data can be wiped and recreated in seconds, tests run against a real PostgreSQL, and development never uses Neon's free compute hours.
+- **Keeping the two the same:** same PostgreSQL major version as the Neon project; one standard driver (`pg`) for both, so the only difference is the `DATABASE_URL` setting; the same Drizzle migrations create the tables in both.

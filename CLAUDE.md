@@ -10,6 +10,7 @@ A user submits a URL, a worker scans it with axe-core in a headless browser, res
 
 **Decided 2026-12-09:**
 - **Database: Neon** (managed serverless PostgreSQL, free tier) instead of PostgreSQL in a container. Keeps memory free on the small server for the headless browser, and the data survives if the AWS server or account goes away. Put Neon in the same AWS region as the EC2 server. Neon's free tier sleeps when idle and has a compute-hour budget, so the worker must not poll the database constantly (the web app notifies the worker; a slow fallback check only). Verify current free limits and that no card is needed before relying on them.
+- **Local development uses PostgreSQL 17 in Docker** (a `db` service in `docker-compose.yml`); Neon is used only for the deployed app. Keep the local major version the same as the Neon project's. The app talks to both through a standard PostgreSQL driver (`pg` with Drizzle's `node-postgres` adapter), switched only by `DATABASE_URL`.
 - **Stack:** TypeScript throughout; Next.js (App Router) for the dashboard and API; a Node.js worker using Playwright with `@axe-core/playwright`; **Drizzle** for database access, with generated migration files that are reviewed in pull requests and applied by the pipeline; Vitest for tests; Docker Compose locally.
 - **Region: `eu-central-1` (Frankfurt)** for the AWS resources and for Neon, so database queries stay inside one region.
 - **Job queue in PostgreSQL** (a `jobs` table claimed with `FOR UPDATE SKIP LOCKED`), no Redis.
@@ -25,7 +26,7 @@ Keep each one working before starting the next. Each ends with an update to `doc
 - **M1. AWS account safety (before anything else on AWS):** check the account's free-plan credits and end date; budget and billing alarm; MFA on the root user; a separate admin user for daily work; AWS CLI set up.
 - **M2. App working locally:**
   - **M2a. Scanner core:** a function that takes a URL, runs axe in Playwright and returns structured results; tests; SSRF protection.
-  - **M2b. Queue, database and worker:** Drizzle schema and migrations on Neon; submit a URL, a job is queued, the worker claims and scans it, results are stored.
+  - **M2b. Queue, database and worker:** Drizzle schema and migrations on the local Docker PostgreSQL; submit a URL, a job is queued, the worker claims and scans it, results are stored.
   - **M2c. Dashboard:** site list, issues grouped by impact, score history. The dashboard itself must be fully accessible.
   - Ends with `docker compose up` running the whole app locally.
 - **M3. First deployment on AWS:** Docker on a single small EC2 server (consider Lightsail only if the free credits clearly cover it, since it is a paid service), database on Neon, firewall via security group, HTTPS via CloudFront (see above), protected instance metadata (IMDSv2). **No domain purchase.** Verify current free terms before choosing, and record the options and trade-offs in `docs/journal.md`. Submissions admin-only.
