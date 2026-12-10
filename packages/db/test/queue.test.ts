@@ -1,0 +1,168 @@
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  claimNextScan,
+  completeScan,
+  enqueueScan,
+  failScan,
+  getScan,
+  InvalidUrlError,
+  normalisePageUrl,
+  recoverStuckScans,
+  scans,
+  type ScanOutcome,
+} from "../src/index.js";
+import { createTestDatabase, type TestDatabase } from "../src/testing.js";
+
+// These tests run against a real PostgreSQL (npm run db:up), in a throwaway
+// database, because the queue's correctness depends on real locking behaviour
+// that a fake can't reproduce.
+
+let t: TestDatabase;
+beforeAll(async () => {
+  t = await createTestDatabase("a11y_audit_test_db");
+}, 30_000);
+afterAll(async () => t?.close());
+beforeEach(async () => t.reset());
+
+const outcome = (overrides: Partial<ScanOutcome> = {}): ScanOutcome => ({
+  finalUrl: "https://example.com/",
+  pageTitle: "Example",
+  durationMs: 1234,
+  score: 83,
+  counts: { critical: 1, serious: 1, moderate: 0, minor: 0 },
+  passedRuleCount: 20,
+  needsReviewRuleCount: 2,
+  axeVersion: "4.14.1",
+  issues: [
+    { ruleId: "color-contrast", impact: "serious", help: "Contrast", description: "d", helpUrl: "https://x/cc", tags: ["wcag2aa"], elementCount: 3, examples: [{ selector: "p", html: "<p>" }] },
+    { ruleId: "image-alt", impact: "critical", help: "Alt text", description: "d", helpUrl: "https://x/ia", tags: ["wcag2a"], elementCount: 2, examples: [] },
+  ],
+  ...overrides,
+});
+
+describe("normalisePageUrl", () => {
+  it("treats equivalent URLs as the same page", () => {
+    expect(normalisePageUrl("HTTPS://Example.COM:443/#top")).toBe("https://example.com/");
+    expect(normalisePageUrl("  https://example.com/a?lang=fr  ")).toBe("https://example.com/a?lang=fr");
+  });
+  it("rejects anything that isn't an http(s) URL", () => {
+    expect(() => normalisePageUrl("example.com")).toThrow(InvalidUrlError);
+    expect(() => normalisePageUrl("ftp://example.com")).toThrow(InvalidUrlError);
+  });
+});
+
+describe("enqueueScan", () => {
+  it("queues a scan and creates the page", async () => {
+    const result = await enqueueScan(t.db, "https://example.com");
+    expect(result.created).toBe(true);
+    const scan = await getScan(t.db, result.scanId);
+    expect(scan).toMatchObject({ status: "queued", url: "https://example.com/", attempts: 0 });
+  });
+
+  it("reuses a scan that is still waiting instead of adding a duplicate", async () => {
+    const first = await enqueueScan(t.db, "https://example.com/");
+    const second = await enqueueScan(t.db, "https://EXAMPLE.com/#again");
+    expect(second).toEqual({ ...first, created: false });
+  });
+
+  it("starts a new scan once the previous one has finished, under the same page", async () => {
+    const first = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    await completeScan(t.db, first.scanId, outcome());
+    const second = await enqueueScan(t.db, "https://example.com/");
+    expect(second.created).toBe(true);
+    expect(second.pageId).toBe(first.pageId); // same history
+  });
+
+  it("never creates duplicates when the same URL is submitted many times at once", async () => {
+    const results = await Promise.all(Array.from({ length: 8 }, () => enqueueScan(t.db, "https://example.com/")));
+    expect(new Set(results.map((r) => r.scanId)).size).toBe(1);
+  });
+});
+
+describe("claimNextScan", () => {
+  it("returns null when there is nothing to do", async () => {
+    expect(await claimNextScan(t.db)).toBeNull();
+  });
+
+  it("takes the oldest queued scan first and marks it running", async () => {
+    const a = await enqueueScan(t.db, "https://a.example/");
+    await enqueueScan(t.db, "https://b.example/");
+    const claimed = await claimNextScan(t.db);
+    expect(claimed).toEqual({ scanId: a.scanId, url: "https://a.example/", attempts: 1 });
+    expect((await getScan(t.db, a.scanId))?.status).toBe("running");
+  });
+
+  it("never gives the same scan to two workers claiming at the same moment", async () => {
+    // Ten "workers" race for five jobs: each job must be claimed exactly once.
+    for (const name of ["a", "b", "c", "d", "e"]) await enqueueScan(t.db, `https://${name}.example/`);
+    const claims = await Promise.all(Array.from({ length: 10 }, () => claimNextScan(t.db)));
+    const ids = claims.filter((c) => c !== null).map((c) => c.scanId);
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
+  });
+});
+
+describe("completeScan and failScan", () => {
+  it("stores results and issues, most serious issue first", async () => {
+    const { scanId } = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    await completeScan(t.db, scanId, outcome());
+
+    const scan = await getScan(t.db, scanId);
+    expect(scan).toMatchObject({ status: "done", score: 83, criticalCount: 1, pageTitle: "Example" });
+    expect(scan?.finishedAt).toBeInstanceOf(Date);
+    expect(scan?.issues.map((i) => i.ruleId)).toEqual(["image-alt", "color-contrast"]);
+  });
+
+  it("records why a scan failed", async () => {
+    const { scanId } = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    await failScan(t.db, scanId, "The page could not be loaded: timeout");
+    expect(await getScan(t.db, scanId)).toMatchObject({ status: "failed", error: "The page could not be loaded: timeout" });
+  });
+
+  it("ignores results for a scan it no longer owns", async () => {
+    const { scanId } = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    await failScan(t.db, scanId, "first");
+    await completeScan(t.db, scanId, outcome()); // too late: already failed
+    const scan = await getScan(t.db, scanId);
+    expect(scan).toMatchObject({ status: "failed", error: "first" });
+    expect(scan?.issues).toEqual([]);
+  });
+});
+
+describe("recoverStuckScans", () => {
+  /** Pretends the scan started `minutes` ago (as if its worker crashed then). */
+  const backdate = (scanId: string, minutes: number) =>
+    t.db
+      .update(scans)
+      .set({ startedAt: sql`now() - make_interval(mins => ${minutes})` })
+      .where(eq(scans.id, scanId));
+
+  it("puts long-running scans back in the queue", async () => {
+    const { scanId } = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    await backdate(scanId, 10);
+    expect(await recoverStuckScans(t.db, { stuckAfterMs: 5 * 60_000, maxAttempts: 3 })).toEqual({ requeued: 1, failed: 0 });
+    expect((await getScan(t.db, scanId))?.status).toBe("queued");
+  });
+
+  it("leaves scans that are still within their time alone", async () => {
+    await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    expect(await recoverStuckScans(t.db, { stuckAfterMs: 5 * 60_000, maxAttempts: 3 })).toEqual({ requeued: 0, failed: 0 });
+  });
+
+  it("gives up after the maximum number of attempts", async () => {
+    const { scanId } = await enqueueScan(t.db, "https://example.com/");
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await claimNextScan(t.db);
+      await backdate(scanId, 10);
+      await recoverStuckScans(t.db, { stuckAfterMs: 5 * 60_000, maxAttempts: 3 });
+    }
+    expect(await getScan(t.db, scanId)).toMatchObject({ status: "failed", attempts: 3 });
+  });
+});

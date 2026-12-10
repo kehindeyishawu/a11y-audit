@@ -59,7 +59,10 @@ RETURNING *;
 
 ## How this project uses it
 
-- **The queue is a `jobs` table in PostgreSQL (Neon)**, claimed with `FOR UPDATE SKIP LOCKED`. No Redis: one fewer service on a small server.
+- **The queue is the `scans` table in PostgreSQL.** A scan row *is* the job: it starts `queued`, the worker marks it `running`, and it ends `done` (with results) or `failed` (with a reason). No separate jobs table, so a job and its results can't get out of step, and no Redis: one fewer service on a small server.
+- **Claiming uses `FOR UPDATE SKIP LOCKED`** in a single `UPDATE ... WHERE id = (SELECT ... LIMIT 1 FOR UPDATE SKIP LOCKED)` statement (`packages/db/src/queue.ts`). A test runs ten claims at once against five jobs and checks each job is taken exactly once.
+- **A partial index** (`WHERE status = 'queued'`) holds only waiting scans, so finding the next job stays instant however many finished scans pile up.
 - **Concurrency is one scan at a time**, because a headless browser uses most of a 1 GB server's memory.
-- **The web app notifies the worker** when it adds a job, with a slow fallback check as a safety net. Neon's free tier sleeps when idle and has a monthly compute budget, so frequent polling would keep it awake around the clock.
-- Each job ends as `done` or `failed`, with the error stored. Scans have hard time limits, and a fresh browser context is used for each scan.
+- **The worker is woken, not constantly polling.** The web app calls `POST /wake` on the worker's internal port after adding a job; the worker also checks at start-up and every 5 minutes as a safety net. Neon's free tier sleeps when idle and has a monthly compute budget, so polling every few seconds would keep it awake around the clock.
+- **Crash recovery:** a scan still `running` after 5 minutes is assumed abandoned and goes back in the queue; after 3 attempts it is marked `failed`, so a page that crashes the scanner every time can't loop for ever.
+- **Duplicate protection:** submitting a URL that already has a scan waiting or running returns that scan instead of queuing another.

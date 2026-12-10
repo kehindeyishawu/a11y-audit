@@ -1,0 +1,61 @@
+// The worker service: `npm run worker` locally, its own container in production.
+//
+// On start it launches one headless Chromium (reused for every scan), connects
+// to the database, and then checks the queue:
+//   1. once at start-up  (work queued while it was down)
+//   2. when the web app rings the doorbell (POST /wake), straight away
+//   3. every few minutes as a safety net, in case a ring was missed
+// All three call the same drain(), which handles one scan at a time.
+
+import { createDatabase, databaseUrlFromEnv } from "@a11y-audit/db";
+import type { Browser } from "playwright";
+import { launchBrowser } from "./scanner/browser.js";
+import { scanUrl } from "./scanner/scan.js";
+import { log } from "./worker/log.js";
+import { createQueueRunner } from "./worker/queue-runner.js";
+import { startWakeServer } from "./worker/wake-server.js";
+
+const PORT = Number(process.env.WORKER_PORT ?? 4000);
+const SAFETY_NET_INTERVAL_MS = 5 * 60_000;
+
+const database = createDatabase(databaseUrlFromEnv());
+let browser: Browser = await launchBrowser();
+
+/** If Chromium crashed, start a new one, so one bad page can't stop all future scans. */
+async function getBrowser(): Promise<Browser> {
+  if (!browser.isConnected()) {
+    log.warn("browser was not running; starting a new one");
+    browser = await launchBrowser();
+  }
+  return browser;
+}
+
+const runner = createQueueRunner({
+  db: database.db,
+  scan: async (url) => scanUrl(await getBrowser(), url),
+  log,
+});
+
+const server = await startWakeServer(PORT, () => void runner.drain());
+const timer = setInterval(() => void runner.drain(), SAFETY_NET_INTERVAL_MS);
+log.info("worker ready", { port: PORT, safetyNetMinutes: SAFETY_NET_INTERVAL_MS / 60_000 });
+void runner.drain();
+
+// Clean shutdown. Docker sends SIGTERM on `docker compose stop` and on deploys;
+// Ctrl+C sends SIGINT. Finish the current scan instead of abandoning it
+// half-way, then close everything so nothing is left hanging.
+let shuttingDown = false;
+async function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log.info("shutting down", { signal });
+  clearInterval(timer);
+  server.close();
+  await runner.idle();
+  await browser.close();
+  await database.close();
+  log.info("stopped");
+  process.exit(0);
+}
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));

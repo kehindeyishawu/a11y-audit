@@ -1,0 +1,235 @@
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import type { Db } from "./client.js";
+import { issues, pages, scans, type IssueExampleJson } from "./schema.js";
+
+// The job queue, kept in PostgreSQL (see docs/concepts/job-queues.md).
+//
+// Life of a scan:  queued ──claim──> running ──> done
+//                                        └─────> failed
+//
+//   web app:  enqueueScan()     inserts a "queued" scan
+//   worker:   claimNextScan()   takes the oldest queued scan and marks it "running"
+//             completeScan()    stores the results, marks it "done"
+//             failScan()        records the reason, marks it "failed"
+//             recoverStuckScans()  fixes scans left "running" by a crashed worker
+
+// ---------------------------------------------------------------------------
+// Submitting
+// ---------------------------------------------------------------------------
+
+export class InvalidUrlError extends Error {
+  override name = "InvalidUrlError";
+}
+
+/**
+ * Makes equivalent URLs identical, so they share one page and one history:
+ * "HTTPS://Example.com:443/#top" and "https://example.com/" are the same page.
+ * Keeps the path and query, which can matter (?lang=fr is a different page).
+ */
+export function normalisePageUrl(rawUrl: string): string {
+  let url: URL;
+  try {
+    url = new URL(rawUrl.trim());
+  } catch {
+    throw new InvalidUrlError("Not a valid URL. Include the scheme, e.g. https://example.com");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new InvalidUrlError("Only http and https addresses can be scanned.");
+  }
+  url.hash = ""; // #section never reaches the server: same page
+  return url.href; // URL already lowercases the host and drops default ports
+}
+
+export interface EnqueueResult {
+  scanId: string;
+  pageId: string;
+  /** False when this page already had a scan waiting or running, which was reused. */
+  created: boolean;
+}
+
+/**
+ * Queues a scan of a URL. If the page already has a scan queued or running,
+ * returns that one instead of adding a duplicate: pressing "Scan" five times
+ * shouldn't make the worker do the same work five times.
+ *
+ * Only basic checks happen here. The full safety check (url-guard) runs in the
+ * worker, which is the part that actually opens the page.
+ */
+export async function enqueueScan(db: Db, rawUrl: string): Promise<EnqueueResult> {
+  const url = normalisePageUrl(rawUrl);
+
+  // A transaction: both steps happen, or neither does.
+  return db.transaction(async (tx) => {
+    // Insert the page, or do nothing if it exists, then read it back.
+    // ("upsert": update-or-insert)
+    await tx.insert(pages).values({ url }).onConflictDoNothing({ target: pages.url });
+    const [page] = await tx.select({ id: pages.id }).from(pages).where(eq(pages.url, url)).for("update");
+    if (!page) throw new Error("Page row missing right after insert"); // can't happen; satisfies the type checker
+
+    // "for update" above locks the page row until this transaction ends, so two
+    // simultaneous submissions of the same URL can't both pass this check.
+    const [pending] = await tx
+      .select({ id: scans.id })
+      .from(scans)
+      .where(and(eq(scans.pageId, page.id), inArray(scans.status, ["queued", "running"])))
+      .limit(1);
+    if (pending) return { scanId: pending.id, pageId: page.id, created: false };
+
+    const [scan] = await tx.insert(scans).values({ pageId: page.id }).returning({ id: scans.id });
+    if (!scan) throw new Error("Scan insert returned nothing");
+    return { scanId: scan.id, pageId: page.id, created: true };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Working (the worker)
+// ---------------------------------------------------------------------------
+
+export interface ClaimedScan {
+  scanId: string;
+  url: string;
+  attempts: number;
+}
+
+/**
+ * Takes the oldest queued scan and marks it "running", in ONE statement.
+ * Returns null when the queue is empty.
+ *
+ * Why this exact SQL:
+ * - FOR UPDATE locks the chosen row, so no other worker can take it as well.
+ * - SKIP LOCKED makes another worker running the same query at the same moment
+ *   skip rows that are locked and take the NEXT one, instead of waiting in line.
+ *   Two workers can never claim the same scan, and neither is blocked.
+ * - Doing select-and-update as one statement means there's no gap between
+ *   "I found a job" and "I marked it mine" for another worker to slip into.
+ *
+ * Raw SQL rather than the query builder, because this is the heart of the queue
+ * and is easiest to check when you can read it exactly as PostgreSQL runs it.
+ */
+export async function claimNextScan(db: Db): Promise<ClaimedScan | null> {
+  const result = await db.execute<{ scan_id: string; url: string; attempts: number }>(sql`
+    UPDATE scans
+       SET status = 'running', started_at = now(), attempts = attempts + 1
+     WHERE id = (
+             SELECT id FROM scans
+              WHERE status = 'queued'
+              ORDER BY queued_at
+              LIMIT 1
+                FOR UPDATE SKIP LOCKED
+           )
+    RETURNING id AS scan_id,
+              attempts,
+              (SELECT url FROM pages WHERE pages.id = scans.page_id) AS url
+  `);
+  const row = result.rows[0];
+  return row ? { scanId: row.scan_id, url: row.url, attempts: row.attempts } : null;
+}
+
+/** The results the worker hands over. Matches the scanner's ScanResult shape. */
+export interface ScanOutcome {
+  finalUrl: string;
+  pageTitle: string;
+  durationMs: number;
+  score: number;
+  counts: { critical: number; serious: number; moderate: number; minor: number };
+  passedRuleCount: number;
+  needsReviewRuleCount: number;
+  axeVersion: string;
+  issues: {
+    ruleId: string;
+    impact: "critical" | "serious" | "moderate" | "minor";
+    help: string;
+    description: string;
+    helpUrl: string;
+    tags: string[];
+    elementCount: number;
+    examples: IssueExampleJson[];
+  }[];
+}
+
+/** Stores a finished scan's results and its issues together (one transaction). */
+export async function completeScan(db: Db, scanId: string, outcome: ScanOutcome): Promise<void> {
+  await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(scans)
+      .set({
+        status: "done",
+        error: null,
+        finishedAt: new Date(),
+        finalUrl: outcome.finalUrl,
+        pageTitle: outcome.pageTitle,
+        score: outcome.score,
+        criticalCount: outcome.counts.critical,
+        seriousCount: outcome.counts.serious,
+        moderateCount: outcome.counts.moderate,
+        minorCount: outcome.counts.minor,
+        passedRuleCount: outcome.passedRuleCount,
+        needsReviewRuleCount: outcome.needsReviewRuleCount,
+        axeVersion: outcome.axeVersion,
+        durationMs: outcome.durationMs,
+      })
+      // Only a scan we still own. If recovery already gave it away (we were too
+      // slow), don't overwrite: the other attempt's result wins.
+      .where(and(eq(scans.id, scanId), eq(scans.status, "running")))
+      .returning({ id: scans.id });
+    if (updated.length === 0) return;
+
+    if (outcome.issues.length > 0) {
+      await tx.insert(issues).values(outcome.issues.map((issue) => ({ ...issue, scanId })));
+    }
+  });
+}
+
+/** Marks a scan failed with a reason a user can read. */
+export async function failScan(db: Db, scanId: string, reason: string): Promise<void> {
+  await db
+    .update(scans)
+    .set({ status: "failed", error: reason.slice(0, 1000), finishedAt: new Date() })
+    .where(and(eq(scans.id, scanId), eq(scans.status, "running")));
+}
+
+/**
+ * If a worker crashes (or the server restarts) mid-scan, that scan stays
+ * "running" forever. This puts such scans back in the queue, or fails them
+ * once they've been tried `maxAttempts` times, since a page that crashes the
+ * scanner every time shouldn't be retried for ever.
+ *
+ * Returns how many scans were requeued and failed.
+ */
+export async function recoverStuckScans(
+  db: Db,
+  options: { stuckAfterMs: number; maxAttempts: number },
+): Promise<{ requeued: number; failed: number }> {
+  const result = await db.execute<{ status: "queued" | "failed" }>(sql`
+    UPDATE scans
+       SET status      = CASE WHEN attempts >= ${options.maxAttempts} THEN 'failed'::scan_status ELSE 'queued'::scan_status END,
+           error       = CASE WHEN attempts >= ${options.maxAttempts} THEN 'The scan stopped unexpectedly several times and was abandoned.' ELSE NULL END,
+           finished_at = CASE WHEN attempts >= ${options.maxAttempts} THEN now() ELSE NULL END,
+           started_at  = NULL
+     WHERE status = 'running'
+       AND started_at < now() - make_interval(secs => ${options.stuckAfterMs / 1000})
+    RETURNING status
+  `);
+  return {
+    requeued: result.rows.filter((r) => r.status === "queued").length,
+    failed: result.rows.filter((r) => r.status === "failed").length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Reading (the dashboard, M2c)
+// ---------------------------------------------------------------------------
+
+/** One scan with its page URL and issues (most serious first), or null. */
+export async function getScan(db: Db, scanId: string) {
+  const scan = await db.query.scans.findFirst({ where: eq(scans.id, scanId) });
+  if (!scan) return null;
+  const [page] = await db.select({ url: pages.url }).from(pages).where(eq(pages.id, scan.pageId));
+  const scanIssues = await db
+    .select()
+    .from(issues)
+    .where(eq(issues.scanId, scanId))
+    // Enum order is critical, serious, moderate, minor, so ascending = most serious first.
+    .orderBy(issues.impact, desc(issues.elementCount));
+  return { ...scan, url: page?.url ?? "", issues: scanIssues };
+}

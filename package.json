@@ -14,6 +14,12 @@
   "scripts": {
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down",
+    "db:generate": "npm run db:generate --workspace=@a11y-audit/db",
+    "db:migrate": "node --env-file-if-exists=.env node_modules/.bin/tsx packages/db/src/migrate-cli.ts",
+    "worker": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/main.ts",
+    "enqueue": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/cli/enqueue.ts",
     "scan": "npm run scan --workspace=@a11y-audit/worker --"
   }
 }
