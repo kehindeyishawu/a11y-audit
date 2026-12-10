@@ -1,0 +1,35 @@
+# Services for local development. Start the database with:
+#   npm run db:up        (= docker compose up -d db)
+#
+# The web app and worker get their own services here in milestone M3, when
+# they're packaged as Docker images. Until then they run directly with npm.
+
+services:
+  db:
+    # Same major version as the Neon project the live app uses, so SQL that
+    # works here works there.
+    image: postgres:17-alpine
+    environment:
+      # Local-only credentials: this database is reachable only from this
+      # machine (see "ports") and holds no real data. The live database's
+      # password lives in a secret, never in a file.
+      POSTGRES_USER: a11y
+      POSTGRES_PASSWORD: a11y
+      POSTGRES_DB: a11y_audit
+    ports:
+      # "127.0.0.1:" = only this computer can connect, not others on the same
+      # Wi-Fi. Without it, Docker would listen on every network interface.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Keeps the data in a named Docker volume, so it survives restarts.
+      # Wipe it with: docker compose down -v
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Lets "docker compose up --wait" wait until PostgreSQL accepts connections.
+      test: ["CMD-SHELL", "pg_isready -U a11y -d a11y_audit"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  db-data:

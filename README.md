@@ -2,7 +2,7 @@
 
 Submit a website's address, and a background worker scans it for accessibility problems with [axe-core](https://github.com/dequelabs/axe-core) in a real headless browser. Results are stored in PostgreSQL, and a dashboard shows each site's issues, grouped by how severely they affect users, and how its score changes over time.
 
-**Status: in progress.** The scanner core works and is tested (M2a); the database, queue and dashboard are next. See [Milestones](#milestones).
+**Status: in progress.** The scanner, database, job queue and worker service work and are tested (M2a, M2b); the dashboard is next. See [Milestones](#milestones).
 
 ## How it will work
 
@@ -46,29 +46,57 @@ The folders fill in as the milestones are built.
 | `apps/web/` | Next.js dashboard and API |
 | `apps/worker/` | The scanner worker: claims jobs, runs Playwright and axe-core, stores results |
 | `apps/worker/src/scanner/` | `scan.ts` (runs one scan), `url-guard.ts` + `blocked-ranges.ts` (which addresses are safe), `egress-proxy.ts` (enforces it during the scan), `score.ts` (0–100 score), `types.ts` (result shape) |
-| `apps/worker/src/cli/scan-url.ts` | `npm run scan`: try the scanner by hand |
+| `apps/worker/src/main.ts` | The worker service: starts Chromium, listens for the doorbell, runs the queue |
+| `apps/worker/src/worker/` | `queue-runner.ts` (the one-scan-at-a-time loop), `wake-server.ts` (`POST /wake`, `GET /health`), `log.ts` (one JSON line per event) |
+| `apps/worker/src/cli/` | `scan-url.ts` (`npm run scan`: scan one URL directly) and `enqueue.ts` (`npm run enqueue`: queue a scan, as the dashboard will) |
 | `apps/worker/test/` | Tests, including real-browser tests against local pages in `test/fixtures/` |
-| `packages/db/` | Drizzle schema, migrations and queue queries, shared by `web` and `worker` |
+| `packages/db/src/schema.ts` | The tables: `pages` → `scans` (each scan is also a queue job) → `issues` |
+| `packages/db/src/queue.ts` | Queue and results queries: enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete, fail, recover stuck scans |
+| `packages/db/drizzle/` | Generated SQL migrations (committed and reviewed) |
+| `packages/db/test/` | Queue tests against a real PostgreSQL, including simultaneous claims |
 | `docs/journal.md` | Dated build notes: decisions, problems and fixes |
 | `docs/concepts/` | Short notes on the concepts this project relies on |
-| `docker-compose.yml` | Runs the whole app locally |
+| `docker-compose.yml` | Local services: PostgreSQL now; web and worker containers in M3 |
+| `.env.example` | Settings the app reads; copy to `.env` |
 
 `web` and `worker` are separate programs because a scan runs a whole browser: keeping it out of the web app means a slow or crashing scan can't take the dashboard down. They share one database package so both always agree on the tables.
 
 ## Running it locally
 
-Needs Node.js 22 or newer.
+Needs Node.js 22 or newer and Docker (for the local PostgreSQL).
 
 ```bash
-npm install                                   # install everything (all apps share one install)
-npx playwright install chromium               # download the browser Playwright uses (once)
-npm test                                      # run all tests
-npm run typecheck                             # check types without building
-npm run scan -- https://example.com           # scan one page and print a summary
-npm run scan -- https://example.com --json    # ...or the full result as JSON
+npm install                        # install everything (all apps share one install)
+npx playwright install chromium    # download the browser Playwright uses (once)
+cp .env.example .env               # local settings; points at the Docker database
+npm run db:up                      # start PostgreSQL 17 in Docker (waits until it's ready)
+npm run db:migrate                 # create or update the tables
+npm test                           # run all tests (needs the database running)
+npm run typecheck                  # check types without building
 ```
 
-The full app (database, worker, dashboard) arrives in milestone M2b/M2c.
+Try the queue and worker by hand, in two terminals:
+
+```bash
+npm run worker                               # terminal 1: the worker service (Ctrl+C stops it cleanly)
+npm run enqueue -- https://example.com       # terminal 2: queue a scan, ring the doorbell, show progress
+```
+
+Or skip the queue and scan one page directly: `npm run scan -- https://example.com` (add `--json` for the full result).
+
+After changing `packages/db/src/schema.ts`, run `npm run db:generate` to write a new migration file, check the SQL it produced, then `npm run db:migrate`. To wipe the local database completely: `docker compose down -v`.
+
+### How a scan travels through the system
+
+```
+enqueue (dashboard in M2c)        PostgreSQL                         worker service
+  insert scan "queued" ─────────▶  scans table  ◀── claim oldest ──  drain():
+  POST worker:4000/wake ─────────────────────────────────────────▶    1. recover stuck scans
+                                                                      2. claim → scan → save, until empty
+                                   status "done" + issues  ◀────────  3. look again if rung while busy
+```
+
+The worker checks the queue at start-up, whenever it's woken (`POST /wake`), and every 5 minutes as a safety net. It runs one scan at a time. Scans left "running" by a crash go back in the queue after 5 minutes, and are marked failed after 3 attempts.
 
 ### How the scanner keeps itself safe
 
@@ -81,6 +109,9 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 
 - **"Executable doesn't exist" when scanning or testing:** the browser isn't downloaded. Run `npx playwright install chromium`. The Playwright version is pinned (`1.65.2`) because each version expects one specific browser build.
 - **"DNS lookup failed" for a real website:** the machine can't look up public addresses directly, for example inside a locked-down network that only allows traffic through a company proxy. The scanner deliberately connects directly (so it can check each address), so it needs normal internet access.
+- **Tests fail with "Can't reach the test PostgreSQL":** the database isn't running. Run `npm run db:up`.
+- **"DATABASE_URL is not set":** copy `.env.example` to `.env`.
+- **A scan stays "queued":** the worker isn't running (`npm run worker`), or it's busy with an earlier scan. Its log shows which.
 - **A scan is "Refused":** the URL guard or the egress proxy blocked it; the message says why. Ports other than 80/443, `localhost` and private addresses are refused on purpose.
 
 ## Milestones
@@ -89,7 +120,7 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 - [ ] **M1.** AWS account safety: budget alerts, MFA, a non-root admin user
 - [ ] **M2.** App working locally
   - [x] **M2a.** Scanner core: Playwright + axe-core, score, SSRF protection, tests
-  - [ ] **M2b.** Database (Neon + Drizzle), job queue and worker
+  - [x] **M2b.** Database (PostgreSQL + Drizzle), job queue and worker service
   - [ ] **M2c.** Dashboard
 - [ ] **M3.** First deployment on AWS: EC2, security group, CloudFront HTTPS
 - [ ] **M3.5.** Open to the public: SSRF protection, rate limits, private result links
