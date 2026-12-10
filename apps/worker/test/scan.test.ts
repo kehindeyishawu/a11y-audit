@@ -26,6 +26,10 @@ beforeAll(async () => {
       res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data/" });
       return res.end();
     }
+    if (req.url === "/missing") {
+      res.writeHead(404, { "Content-Type": "text/html" });
+      return res.end('<!doctype html><html lang="en"><head><title>Not found</title></head><body><main><h1>404</h1></main></body></html>');
+    }
     if (req.url === "/should-never-be-hit") {
       forbiddenHits.count += 1;
       return res.writeHead(200).end("this should not happen");
@@ -104,6 +108,10 @@ describe("scanUrl (real browser)", () => {
     const result = await scanUrl(browser, `${baseUrl}/image-from-internal`, testOptions());
     // The page itself was fine and was scanned; only the internal image request was refused.
     expect(result.pageTitle).toBe("Probe");
+  }, 30_000);
+
+  it("refuses to score an error page (404) as if it were the real page", async () => {
+    await expect(scanUrl(browser, `${baseUrl}/missing`, testOptions())).rejects.toThrow(/HTTP 404/);
   }, 30_000);
 
   it("never lets the browser reach localhost around the proxy", async () => {

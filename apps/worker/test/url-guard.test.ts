@@ -54,3 +54,16 @@ describe("checkUrl", () => {
     expect((await checkUrl("http://169.254.169.254/", options)).allowed).toBe(false);
   });
 });
+
+describe("checkUrl in development upstream-proxy mode", () => {
+  const options = { upstreamProxy: "http://proxy.test:3128" };
+  it("lets host names through for the upstream proxy to resolve", async () => {
+    expect((await checkUrl("https://example.com/", options)).allowed).toBe(true);
+  });
+  it.each(["http://169.254.169.254/", "http://localhost/", "http://10.0.0.1/", "https://example.com:8080/"])(
+    "still refuses %s",
+    async (url) => {
+      expect((await checkUrl(url, options)).allowed).toBe(false);
+    },
+  );
+});

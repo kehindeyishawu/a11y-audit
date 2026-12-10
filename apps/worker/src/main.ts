@@ -10,6 +10,7 @@
 import { createDatabase, databaseUrlFromEnv } from "@a11y-audit/db";
 import type { Browser } from "playwright";
 import { launchBrowser } from "./scanner/browser.js";
+import { scanOptionsFromEnv } from "./scanner/config.js";
 import { scanUrl } from "./scanner/scan.js";
 import { log } from "./worker/log.js";
 import { createQueueRunner } from "./worker/queue-runner.js";
@@ -18,6 +19,7 @@ import { startWakeServer } from "./worker/wake-server.js";
 const PORT = Number(process.env.WORKER_PORT ?? 4000);
 const SAFETY_NET_INTERVAL_MS = 5 * 60_000;
 
+const scanOptions = scanOptionsFromEnv(); // throws early on unsafe settings
 const database = createDatabase(databaseUrlFromEnv());
 let browser: Browser = await launchBrowser();
 
@@ -32,7 +34,7 @@ async function getBrowser(): Promise<Browser> {
 
 const runner = createQueueRunner({
   db: database.db,
-  scan: async (url) => scanUrl(await getBrowser(), url),
+  scan: async (url) => scanUrl(await getBrowser(), url, scanOptions),
   log,
 });
 
