@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client.ts";
-import { issues, pages, scans, type IssueExampleJson } from "./schema.ts";
+import { issues, pages, scans, submissions, type IssueExampleJson } from "./schema.ts";
 
 // The job queue, kept in PostgreSQL (see docs/concepts/job-queues.md).
 //
@@ -40,6 +40,35 @@ export function normalisePageUrl(rawUrl: string): string {
   return url.href; // URL already lowercases the host and drops default ports
 }
 
+/** Limits for public submissions. Owner tools (the enqueue command) pass none. */
+export interface SubmissionLimits {
+  /** Who is submitting: a keyed hash of their IP address (see the web app's visitor.ts). */
+  visitorKey: string;
+  /** New scans one visitor may start per rolling hour. */
+  perVisitorPerHour: number;
+  /** New scans all visitors together may start per rolling 24 hours. */
+  perDay: number;
+  /** Most scans allowed to wait or run at once; beyond that, the worker is too busy. */
+  maxQueued: number;
+}
+
+export type LimitReason = "queue-full" | "daily-limit" | "visitor-limit";
+
+/** A submission refused by a limit. The message is written for the visitor. */
+export class SubmissionLimitError extends Error {
+  override name = "SubmissionLimitError";
+  constructor(
+    readonly reason: LimitReason,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// Any fixed number works: it names the lock that lines up limited submissions
+// (see enqueueScan). Every caller must use this same number.
+const SUBMISSION_LOCK_ID = 7_301_001;
+
 export interface EnqueueResult {
   scanId: string;
   pageId: string;
@@ -50,16 +79,34 @@ export interface EnqueueResult {
 /**
  * Queues a scan of a URL. If the page already has a scan queued or running,
  * returns that one instead of adding a duplicate: pressing "Scan" five times
- * shouldn't make the worker do the same work five times.
+ * shouldn't make the worker do the same work five times. Reusing a scan is
+ * free, so it never counts against the limits.
  *
- * Only basic checks happen here. The full safety check (url-guard) runs in the
- * worker, which is the part that actually opens the page.
+ * With `limits` (public submissions), a NEW scan is refused with a
+ * SubmissionLimitError when the queue is full, the daily total is reached, or
+ * this visitor has reached their hourly allowance.
+ *
+ * Only basic URL checks happen here. The full safety check (url-guard) runs in
+ * the worker, which is the part that actually opens the page.
  */
-export async function enqueueScan(db: Db, rawUrl: string): Promise<EnqueueResult> {
+export async function enqueueScan(db: Db, rawUrl: string, limits?: SubmissionLimits): Promise<EnqueueResult> {
   const url = normalisePageUrl(rawUrl);
 
-  // A transaction: both steps happen, or neither does.
+  // A transaction: every check and insert happens together, or none does.
   return db.transaction(async (tx) => {
+    if (limits) {
+      // Count-then-insert has a gap: two submissions arriving together could
+      // both count "4 of 5" and both get in. This lock makes limited
+      // submissions take turns until the transaction ends ("xact"), so the
+      // count is always exact. Each turn takes a few milliseconds, far
+      // faster than visitors can submit. (The lock exists only in memory and
+      // is released automatically, even if this code crashes.)
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUBMISSION_LOCK_ID})`);
+      // Housekeeping while we hold the lock: hashes older than a day are
+      // no longer needed for any limit, so they're deleted (privacy).
+      await tx.delete(submissions).where(sql`${submissions.submittedAt} < now() - interval '1 day'`);
+    }
+
     // Insert the page, or do nothing if it exists, then read it back.
     // ("upsert": update-or-insert)
     await tx.insert(pages).values({ url }).onConflictDoNothing({ target: pages.url });
@@ -75,10 +122,59 @@ export async function enqueueScan(db: Db, rawUrl: string): Promise<EnqueueResult
       .limit(1);
     if (pending) return { scanId: pending.id, pageId: page.id, created: false };
 
+    if (limits) await checkLimits(tx, limits);
+
     const [scan] = await tx.insert(scans).values({ pageId: page.id }).returning({ id: scans.id });
     if (!scan) throw new Error("Scan insert returned nothing");
+    if (limits) await tx.insert(submissions).values({ visitorKey: limits.visitorKey });
     return { scanId: scan.id, pageId: page.id, created: true };
   });
+}
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Throws a SubmissionLimitError if any limit is reached. Cheapest checks first. */
+async function checkLimits(tx: Tx, limits: SubmissionLimits): Promise<void> {
+  // 1. Queue: protects the worker (one browser, one scan at a time).
+  const [queue] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(scans)
+    .where(inArray(scans.status, ["queued", "running"]));
+  if ((queue?.count ?? 0) >= limits.maxQueued) {
+    throw new SubmissionLimitError("queue-full", "The scanner is busy right now. Please try again in a few minutes.");
+  }
+
+  // 2. Everyone today: a fixed ceiling on work per day, whatever happens below.
+  const [today] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(submissions)
+    .where(sql`${submissions.submittedAt} > now() - interval '1 day'`);
+  if ((today?.count ?? 0) >= limits.perDay) {
+    throw new SubmissionLimitError(
+      "daily-limit",
+      "The scanner has reached its limit for today. Please try again tomorrow.",
+    );
+  }
+
+  // 3. This visitor in the last hour. The oldest of those submissions tells
+  //    them when a slot frees up.
+  const [mine] = await tx
+    .select({
+      count: sql<number>`count(*)::int`,
+      oldest: sql<string | null>`min(${submissions.submittedAt})`,
+    })
+    .from(submissions)
+    .where(
+      and(eq(submissions.visitorKey, limits.visitorKey), sql`${submissions.submittedAt} > now() - interval '1 hour'`),
+    );
+  if ((mine?.count ?? 0) >= limits.perVisitorPerHour) {
+    const freesAt = new Date(mine?.oldest ?? Date.now()).getTime() + 60 * 60 * 1000;
+    const minutes = Math.max(1, Math.ceil((freesAt - Date.now()) / 60_000));
+    throw new SubmissionLimitError(
+      "visitor-limit",
+      `You can start ${limits.perVisitorPerHour} new scans per hour. Please try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

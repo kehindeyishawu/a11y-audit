@@ -96,3 +96,23 @@ export const issues = pgTable(
   },
   (table) => [index("issues_scan_idx").on(table.scanId)],
 );
+
+// Public submissions, kept ONLY to enforce the rate limits (see
+// docs/concepts/rate-limiting-and-client-ips.md). Deliberately not linked to
+// any scan or page: this table can say "this visitor submitted 3 scans in the
+// last hour", but not which pages they scanned. Rows are deleted after a day.
+export const submissions = pgTable(
+  "submissions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    // A keyed hash of the visitor's IP address, never the address itself.
+    visitorKey: text().notNull(),
+    submittedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // "How many from this visitor in the last hour?"
+    index("submissions_visitor_idx").on(table.visitorKey, table.submittedAt),
+    // "How many from everyone in the last day?" and the daily clean-up.
+    index("submissions_time_idx").on(table.submittedAt),
+  ],
+);

@@ -5,6 +5,7 @@ import { ScoreHistoryChart } from "@/components/ScoreHistoryChart";
 import { StatusPoller } from "@/components/StatusPoller";
 import { SubmitForm } from "@/components/SubmitForm";
 import { getDb } from "@/lib/db";
+import { getSubmissionSettings, SUBMISSIONS_OFF_MESSAGE } from "@/lib/submissions";
 import { formatDateTime, STATUS_LABEL } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +52,11 @@ export default async function PageHistoryPage({ params }: Props) {
         <h2 id="rescan-heading" style={{ marginTop: 0, fontSize: "1rem" }}>
           Scan this page again
         </h2>
-        <SubmitForm defaultUrl={page.url} buttonLabel="Scan again" />
+        {getSubmissionSettings().submissionsEnabled ? (
+          <SubmitForm defaultUrl={page.url} buttonLabel="Scan again" />
+        ) : (
+          <p>{SUBMISSIONS_OFF_MESSAGE}</p>
+        )}
       </section>
 
       <section aria-labelledby="chart-heading">

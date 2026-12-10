@@ -25,7 +25,7 @@ export function SubmitForm({ defaultUrl = "", buttonLabel = "Scan page" }: { def
           spellCheck={false}
           defaultValue={state.url}
           key={state.url} /* re-fill the field with what was typed after an error */
-          aria-invalid={hasError}
+          aria-invalid={Boolean(state.invalidUrl)}
           aria-describedby={hasError ? "url-hint url-error" : "url-hint"}
         />
         {/* aria-disabled rather than disabled: the button stays focusable and announced while busy. */}
