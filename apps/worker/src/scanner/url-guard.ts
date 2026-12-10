@@ -27,6 +27,14 @@ export interface GuardOptions {
   allowAddresses?: readonly string[];
   /** Extra ports to allow besides 80 and 443. Test-only, like allowAddresses. */
   allowPorts?: readonly string[];
+  /**
+   * DEVELOPMENT ONLY. Send traffic through this outside proxy (e.g. a locked-down
+   * dev sandbox's own proxy, where this machine has no DNS or direct internet).
+   * That proxy looks hostnames up itself, so in this mode a hostname's IP
+   * addresses can NOT be checked; only typed-in IP addresses are. See
+   * scanner/config.ts, which refuses to use this in production.
+   */
+  upstreamProxy?: string;
 }
 
 export type GuardResult =
@@ -78,6 +86,9 @@ export async function checkUrl(rawUrl: string, options: GuardOptions = {}): Prom
   let addresses: string[];
   if (isIP(hostname)) {
     addresses = [hostname];
+  } else if (options.upstreamProxy) {
+    // Dev-only mode: the upstream proxy resolves the name; we can't see the IPs.
+    return { allowed: true, url, addresses: [] };
   } else {
     try {
       addresses = await resolve(hostname);

@@ -6,6 +6,7 @@
 //   npm run scan -- https://example.com --json    (full result as JSON)
 
 import { launchBrowser } from "../scanner/browser.js";
+import { scanOptionsFromEnv } from "../scanner/config.js";
 import { ScanBlockedError, scanUrl } from "../scanner/scan.js";
 
 const args = process.argv.slice(2);
@@ -19,7 +20,7 @@ if (!url) {
 
 const browser = await launchBrowser();
 try {
-  const result = await scanUrl(browser, url);
+  const result = await scanUrl(browser, url, scanOptionsFromEnv());
   if (asJson) {
     console.log(JSON.stringify(result, null, 2));
   } else {

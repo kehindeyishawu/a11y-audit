@@ -122,3 +122,23 @@ M2b: Drizzle schema on Neon, the job queue and the worker loop.
 
 ### Next
 M2c: the dashboard. Before it, the development sandbox needs a way to scan real websites, since it can't resolve public addresses itself.
+
+---
+
+## 2026-12-10: Scanning real sites from the development sandbox
+
+### Problem
+The development sandbox has no DNS and no direct internet access: every connection must go through its proxy, which asks for approval per domain and decrypts/re-encrypts HTTPS with its own certificate authority. The scanner connects directly by design (so it can check each IP address), so every real scan failed with "DNS lookup failed".
+
+### Fix (development only)
+- `SCAN_UPSTREAM_PROXY`: the egress proxy still applies every check that needs no DNS (scheme, port, credentials, local host names, typed-in IP addresses), then hands the connection to the sandbox proxy, which resolves the name.
+- `SCAN_TRUSTED_PROXY_CA`: Chromium trusts that proxy's certificate authority by its public-key hash (`--ignore-certificate-errors-spki-list`), not by switching off certificate checks.
+- Both throw at start-up if `NODE_ENV=production`, so production always uses the full checks. They're set in the sandbox's own environment, not the project's `.env`.
+- **Trade-off, stated plainly:** in this mode a host name that resolves to a private address can't be caught by our code. Acceptable for development scans that only I submit; never for the public app.
+
+### Bug found: error pages were being scored
+- The first "successful" real scan had no page title. Looking at the page text showed the scanner had scored the proxy's **"Approval required" page (HTTP 403)**, not the site.
+- The same would happen in production with any 404 or 500 page. Now a scan fails with "The website answered with an error (HTTP 403) instead of the page" when the main page's status is 400 or above. The test for it fails when the check is removed.
+
+### First real scan
+The live portfolio site: 100/100, 41 rules passed, 1 needing manual review.

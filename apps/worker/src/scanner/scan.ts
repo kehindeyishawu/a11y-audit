@@ -68,8 +68,9 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
 
   try {
     const page = await context.newPage();
+    let response: Awaited<ReturnType<typeof page.goto>> = null;
     try {
-      await page.goto(verdict.url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
+      response = await page.goto(verdict.url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
     } catch (error) {
       // If the proxy refused something, that's almost certainly why loading failed.
       const blocked = proxy.firstBlockedReason();
@@ -81,6 +82,13 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
     // block instead of scanning the refusal page.
     if (proxy.wasBlocked(new URL(page.url()).hostname)) {
       throw new ScanBlockedError(`Blocked an unsafe address during the scan: ${proxy.firstBlockedReason()}`);
+    }
+
+    // An error page ("404 Not Found", "500 Server Error", a proxy's "403") is
+    // not the page the user asked about: scoring it would be misleading.
+    const status = response?.status() ?? 0;
+    if (status >= 400) {
+      throw new ScanFailedError(`The website answered with an error (HTTP ${status}) instead of the page.`);
     }
 
     // 3. Run axe-core.

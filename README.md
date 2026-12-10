@@ -108,7 +108,8 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 ### Common problems
 
 - **"Executable doesn't exist" when scanning or testing:** the browser isn't downloaded. Run `npx playwright install chromium`. The Playwright version is pinned (`1.65.2`) because each version expects one specific browser build.
-- **"DNS lookup failed" for a real website:** the machine can't look up public addresses directly, for example inside a locked-down network that only allows traffic through a company proxy. The scanner deliberately connects directly (so it can check each address), so it needs normal internet access.
+- **"DNS lookup failed" for a real website:** the machine can't look up public addresses itself, for example inside a locked-down network where all traffic must go through a proxy. The scanner normally connects directly, so it can check each address. For development on such a machine only, set `SCAN_UPSTREAM_PROXY` (and `SCAN_TRUSTED_PROXY_CA` if the proxy re-signs HTTPS); see `.env.example`. Both are refused in production.
+- **A scan fails with "answered with an error (HTTP 4xx/5xx)":** the site returned an error page instead of the real page (not found, server error, or a proxy refusing it). Error pages are never scored.
 - **Tests fail with "Can't reach the test PostgreSQL":** the database isn't running. Run `npm run db:up`.
 - **"DATABASE_URL is not set":** copy `.env.example` to `.env`.
 - **A scan stays "queued":** the worker isn't running (`npm run worker`), or it's busy with an earlier scan. Its log shows which.
