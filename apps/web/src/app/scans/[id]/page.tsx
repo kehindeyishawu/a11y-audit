@@ -25,6 +25,7 @@ export default async function ScanPage({ params }: Props) {
   if (!scan) notFound();
 
   const inProgress = scan.status === "queued" || scan.status === "running";
+  const suggestionCount = scan.issues.filter((issue) => issue.kind === "best-practice").length;
 
   return (
     <>
@@ -56,7 +57,7 @@ export default async function ScanPage({ params }: Props) {
               </p>
             </div>
             <div className="card">
-              <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Failed rules by impact</h2>
+              <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Failed WCAG rules by impact</h2>
               <ul className="impact-counts">
                 {(["critical", "serious", "moderate", "minor"] as const).map((impact) => (
                   <li key={impact} className={`impact-label impact-${impact}`}>
@@ -72,6 +73,8 @@ export default async function ScanPage({ params }: Props) {
                 <br />
                 {scan.needsReviewRuleCount} need a person to check
                 <br />
+                <a href="#suggestions">{suggestionCount} {suggestionCount === 1 ? "suggestion" : "suggestions"}</a>
+                <br />
                 <span className="muted">
                   {scan.finishedAt && formatDateTime(scan.finishedAt)} · {((scan.durationMs ?? 0) / 1000).toFixed(1)} s · axe-core{" "}
                   {scan.axeVersion}
@@ -86,14 +89,29 @@ export default async function ScanPage({ params }: Props) {
           </div>
 
           <h2>Problems found</h2>
-          <IssueList issues={scan.issues} />
+          <p className="muted">Failed WCAG rules. These lower the score.</p>
+          <IssueList
+            issues={scan.issues.filter((issue) => issue.kind === "wcag")}
+            idPrefix="problem"
+            emptyText="No automatically detectable WCAG problems were found."
+          />
+
+          <h2 id="suggestions">Suggestions</h2>
+          <p className="muted">
+            Best-practice advice from axe-core that goes beyond WCAG. Worth fixing, but it does not lower the score.
+          </p>
+          <IssueList
+            issues={scan.issues.filter((issue) => issue.kind === "best-practice")}
+            idPrefix="suggestion"
+            emptyText="No suggestions."
+          />
 
           <h2 id="about-score">How the score works</h2>
           <p>
-            The score starts at 100 and loses points for each accessibility rule the page fails: 10 for critical, 7 for
+            The score starts at 100 and loses points for each WCAG rule the page fails: 10 for critical, 7 for
             serious, 3 for moderate and 1 for minor, down to 0. It counts rules, not elements: 40 images missing
             text alternatives are one problem to fix. It is this tool&apos;s own measure for tracking change over time,
-            not an official rating.
+            not an official rating. Suggestions (best practice) are listed but do not change the score.
           </p>
         </>
       )}

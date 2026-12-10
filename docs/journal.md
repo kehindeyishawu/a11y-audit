@@ -179,3 +179,14 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Why:** a login (sessions, password hashing, CSRF defences) is a lot of code that exists only to protect a short admin-only phase, and every piece of it is something to secure. Public visitors were always going to submit anonymously, with rate limits and caps. Without accounts there's also no session cookie, so CSRF largely stops applying.
 - **Safeguard:** a `SUBMISSIONS_ENABLED` switch. Deployments start with submissions off; once the server checks out (HTTPS, database, worker, logs), switch them on. They can be switched off again without a redeploy if anything misbehaves.
 - **Trade-off:** the live link comes a little later, since the protections come first.
+
+---
+
+## 2026-12-10: Best-practice rules become suggestions
+
+- **What showed the problem:** the W3C's "Before and After" demo (a site built with planted accessibility mistakes, plus a fixed copy) scored 53 before and 94 after. GOV.UK scored 97. All the points lost by the fixed demo and by GOV.UK came from two rules, `region` ("all content inside landmarks") and `landmark-one-main`. They aren't WCAG requirements but axe-core's own best-practice advice, so pages that meet WCAG looked broken.
+- **Decision:** only rules tagged with a WCAG criterion lower the score. Best-practice rules are still found and shown, in a separate "Suggestions" section, because they're worth fixing.
+- **How:** the scanner labels each failed rule `wcag` or `best-practice` from axe's tags (`classifyRule` in `score.ts`: any `wcag…` tag means WCAG). New `kind` column on `issues`.
+- **Migration with existing data:** drizzle-kit's generated SQL added a NOT NULL column with no value, which fails on a table that already has rows. Extended it by hand: add with a temporary default, classify existing rows from their stored tags, drop the default, then recalculate old scores the new way, so the history chart doesn't show a jump that is only a rule change. Results after migrating: W3C before 59, W3C after 100, GOV.UK 100; the portfolio's false 93 stays 93 (it was a real WCAG contrast rule).
+- **Hit along the way:** the dev server returned errors after the migration. Its single database connection, kept across hot reloads, still had the old schema; a restart fixed it (added to the README's common problems).
+- **Tests:** score ignores suggestions (fails if the filter is removed; checked), tag classification, and a real-browser test page that meets WCAG but has no landmarks: score 100, two suggestions. axe on the updated results page: no violations in light or dark mode.

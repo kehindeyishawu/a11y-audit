@@ -11,10 +11,13 @@ import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "d
 //   queue: a scan row starts as "queued", the worker claims it ("running"), and
 //   it ends "done" (with results) or "failed" (with a reason). One table for
 //   both means a job and its results can never get out of step.
-// - An ISSUE is one failed accessibility rule found by a scan.
+// - An ISSUE is one failed accessibility rule found by a scan: a WCAG failure
+//   (counts against the score) or a best-practice suggestion (doesn't).
 
 export const scanStatus = pgEnum("scan_status", ["queued", "running", "done", "failed"]);
 export const impact = pgEnum("impact", ["critical", "serious", "moderate", "minor"]);
+// "wcag" failures lower the score; "best-practice" ones are shown as suggestions.
+export const issueKind = pgEnum("issue_kind", ["wcag", "best-practice"]);
 
 export const pages = pgTable("pages", {
   id: uuid().primaryKey().defaultRandom(),
@@ -80,6 +83,7 @@ export const issues = pgTable(
       .notNull()
       .references(() => scans.id, { onDelete: "cascade" }),
     ruleId: text().notNull(),
+    kind: issueKind().notNull(),
     impact: impact().notNull(),
     help: text().notNull(),
     description: text().notNull(),

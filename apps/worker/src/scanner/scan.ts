@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Result as AxeRuleResult } from "axe-core";
 import type { Browser } from "playwright";
 import { startEgressProxy } from "./egress-proxy.ts";
-import { calculateScore } from "./score.ts";
+import { calculateScore, classifyRule } from "./score.ts";
 import { IMPACTS, type Impact, type Issue, type ScanResult } from "./types.ts";
 import { checkUrl, type GuardOptions } from "./url-guard.ts";
 
@@ -120,7 +120,7 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
       .sort((a, b) => IMPACTS.indexOf(a.impact) - IMPACTS.indexOf(b.impact) || b.elementCount - a.elementCount);
 
     const counts = Object.fromEntries(IMPACTS.map((i) => [i, 0])) as Record<Impact, number>;
-    for (const issue of issues) counts[issue.impact] += 1;
+    for (const issue of issues) if (issue.kind === "wcag") counts[issue.impact] += 1;
 
     return {
       requestedUrl: rawUrl,
@@ -145,6 +145,7 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
 function toIssue(rule: AxeRuleResult, maxExamples: number): Issue {
   return {
     ruleId: rule.id,
+    kind: classifyRule(rule.tags),
     // axe always sets impact on failed rules; "minor" is only a safe fallback.
     impact: (rule.impact ?? "minor") as Impact,
     help: rule.help,

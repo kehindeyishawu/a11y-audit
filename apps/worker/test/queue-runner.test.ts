@@ -26,7 +26,7 @@ const fakeResult = (url: string): ScanOutcome => ({
   passedRuleCount: 10,
   needsReviewRuleCount: 0,
   axeVersion: "test",
-  issues: [{ ruleId: "image-alt", impact: "critical", help: "h", description: "d", helpUrl: "u", tags: [], elementCount: 1, examples: [] }],
+  issues: [{ ruleId: "image-alt", kind: "wcag", impact: "critical", help: "h", description: "d", helpUrl: "u", tags: [], elementCount: 1, examples: [] }],
 });
 
 describe("queue runner", () => {

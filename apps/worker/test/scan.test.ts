@@ -97,8 +97,17 @@ describe("scanUrl (real browser)", () => {
     expect(ruleIds).toEqual(expect.arrayContaining(["image-alt", "label", "button-name", "html-has-lang", "color-contrast"]));
     // Two images break the same rule: one issue, two elements.
     expect(result.issues.find((i) => i.ruleId === "image-alt")?.elementCount).toBe(2);
+    expect(result.issues.find((i) => i.ruleId === "image-alt")?.kind).toBe("wcag");
     expect(result.score).toBeLessThan(100);
     expect(result.pageTitle).toBe("Bad page");
+  }, 30_000);
+
+  it("lists best-practice findings as suggestions without lowering the score", async () => {
+    const result = await scanUrl(browser, `${baseUrl}/suggestions-only.html`, testOptions());
+    expect(result.issues.map((i) => i.ruleId)).toEqual(expect.arrayContaining(["region", "landmark-one-main"]));
+    expect(result.issues.every((i) => i.kind === "best-practice")).toBe(true);
+    expect(result.score).toBe(100);
+    expect(Object.values(result.counts).every((n) => n === 0)).toBe(true);
   }, 30_000);
 
   it("finds no failed rules on an accessible page", async () => {

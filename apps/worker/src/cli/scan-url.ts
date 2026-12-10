@@ -27,12 +27,13 @@ try {
     console.log(`\n${result.pageTitle || "(no title)"}  ${result.finalUrl}`);
     console.log(`Score ${result.score}/100   scanned in ${(result.durationMs / 1000).toFixed(1)}s   axe-core ${result.axeVersion}`);
     console.log(
-      `Failed rules: ${result.counts.critical} critical, ${result.counts.serious} serious, ` +
+      `Failed WCAG rules: ${result.counts.critical} critical, ${result.counts.serious} serious, ` +
         `${result.counts.moderate} moderate, ${result.counts.minor} minor. ` +
         `Passed: ${result.passedRuleCount}. Needs manual review: ${result.needsReviewRuleCount}.\n`,
     );
     for (const issue of result.issues) {
-      console.log(`[${issue.impact}] ${issue.help} (${issue.elementCount} element${issue.elementCount === 1 ? "" : "s"})`);
+      const label = issue.kind === "wcag" ? issue.impact : `suggestion, ${issue.impact}`;
+      console.log(`[${label}] ${issue.help} (${issue.elementCount} element${issue.elementCount === 1 ? "" : "s"})`);
       console.log(`    ${issue.helpUrl}`);
     }
   }
