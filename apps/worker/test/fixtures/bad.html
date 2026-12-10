@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Deliberately broken page for the scanner tests: each problem below maps to an axe rule. -->
+<html>
+  <!-- no lang attribute: "html-has-lang" -->
+  <head>
+    <title>Bad page</title>
+  </head>
+  <body>
+    <!-- images without alt text: "image-alt" (two elements, one rule) -->
+    <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" />
+    <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" />
+
+    <!-- form field without a label: "label" -->
+    <input type="text" />
+
+    <!-- empty button: "button-name" -->
+    <button></button>
+
+    <!-- light grey on white, far below 4.5:1: "color-contrast" -->
+    <p style="color: #cccccc; background: #ffffff">Hard to read text</p>
+  </body>
+</html>

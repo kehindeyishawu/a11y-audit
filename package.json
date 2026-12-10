@@ -1,0 +1,19 @@
+{
+  "name": "a11y-audit",
+  "private": true,
+  "description": "Accessibility audit dashboard: axe-core scans in a headless browser, with results and score history",
+  "type": "module",
+  "packageManager": "npm@11.20.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "scan": "npm run scan --workspace=@a11y-audit/worker --"
+  }
+}

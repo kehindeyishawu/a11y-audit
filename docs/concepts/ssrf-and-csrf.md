@@ -24,9 +24,8 @@ Both are cases of the **confused deputy** problem: a trusted party (the server, 
 
 ## How this project uses it
 
-- **SSRF is the central risk.** Fetching user-supplied URLs is the whole purpose of a scanner, so the scanner has to be built defensively:
-  - resolve each address and refuse private, loopback, link-local and metadata ranges;
-  - repeat the check on every redirect and on the browser's own requests;
-  - hard time and size limits;
-  - IMDSv2 and a server role with almost no permissions, so even a leak exposes little.
+- **SSRF is the central risk.** Fetching user-supplied URLs is the whole purpose of a scanner, so it is defended in layers:
+  - **URL guard:** before a scan, resolve the host and refuse private, loopback, link-local (metadata), reserved and other non-public ranges, plus non-standard ports and local host names.
+  - **Egress proxy:** during the scan, every connection the browser makes (redirects included) passes through a proxy that repeats the check and connects only to the exact IP it checked. Checking inside the browser alone missed redirects; see the 2026-12-10 entry in [../journal.md](../journal.md). Connecting to the checked IP also defeats DNS rebinding.
+  - **On the server (M3/M3.5):** IMDSv2, a role with almost no permissions, and network-level egress rules, so a mistake in one layer is caught by another.
 - **CSRF matters for the admin side.** Admin actions (submitting scans before M3.5, choosing which sites to showcase) use a login cookie. Defences: `SameSite=Lax` or `Strict` session cookies, `Origin` checks on every state-changing request, and no data changes on `GET`.
