@@ -1,0 +1,16 @@
+{
+  // Shared TypeScript settings. Each app's tsconfig.json "extends" this file,
+  // so the rules are the same everywhere.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext", // Node's own module rules (ES modules, file extensions in imports)
+    "moduleResolution": "NodeNext",
+    "strict": true, // catches most null/undefined and type mistakes at compile time
+    "noUncheckedIndexedAccess": true, // array[i] might be undefined: make us handle it
+    "esModuleInterop": true,
+    "skipLibCheck": true, // don't type-check libraries' own type files (faster, avoids their bugs)
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true // type-only imports must say "import type", so they vanish at runtime
+  }
+}

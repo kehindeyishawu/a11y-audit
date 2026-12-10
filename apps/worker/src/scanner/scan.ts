@@ -1,0 +1,142 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import type { Result as AxeRuleResult } from "axe-core";
+import type { Browser } from "playwright";
+import { startEgressProxy } from "./egress-proxy.js";
+import { calculateScore } from "./score.js";
+import { IMPACTS, type Impact, type Issue, type ScanResult } from "./types.js";
+import { checkUrl, type GuardOptions } from "./url-guard.js";
+
+// Scans one web page for accessibility problems.
+//
+//   1. check the URL is safe to open (url-guard.ts), for a clear early error;
+//   2. start an egress proxy (egress-proxy.ts) and open the page in a fresh,
+//      isolated browser context whose EVERY connection goes through that proxy:
+//      redirects, images, scripts, iframes, WebSockets. The proxy refuses
+//      anything internal and connects only to addresses it has checked;
+//   3. run axe-core on the loaded page;
+//   4. turn axe's raw output into our smaller ScanResult shape.
+//
+// The browser itself is passed in rather than started here: launching Chromium
+// takes about a second and a lot of memory, so the worker starts it once and
+// reuses it, while every scan gets its own context (like a private window:
+// no cookies or storage shared between scans).
+
+export interface ScanOptions extends GuardOptions {
+  /** Give up on loading the page after this long (ms). */
+  navigationTimeoutMs?: number;
+  /** Max examples kept per issue. */
+  maxExamplesPerIssue?: number;
+}
+
+/** The URL was refused by the safety checks (never opened, or blocked mid-scan). */
+export class ScanBlockedError extends Error {
+  override name = "ScanBlockedError";
+}
+
+/** The page couldn't be loaded or analysed (timeout, site down, browser error). */
+export class ScanFailedError extends Error {
+  override name = "ScanFailedError";
+}
+
+const DEFAULTS = { navigationTimeoutMs: 30_000, maxExamplesPerIssue: 5 };
+const MAX_HTML_LENGTH = 300;
+
+export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOptions = {}): Promise<ScanResult> {
+  const { navigationTimeoutMs, maxExamplesPerIssue } = { ...DEFAULTS, ...options };
+  const started = Date.now();
+
+  // 1. Refuse unsafe URLs before the browser touches them.
+  const verdict = await checkUrl(rawUrl, options);
+  if (!verdict.allowed) throw new ScanBlockedError(verdict.reason);
+
+  // 2. Every connection the browser makes in this scan goes through this proxy.
+  const proxy = await startEgressProxy(options);
+  const context = await browser.newContext({
+    proxy: {
+      server: proxy.url,
+      // Chromium normally skips proxies for localhost and 127.0.0.1. "<-loopback>"
+      // removes that exception, so those requests reach the proxy and get refused.
+      // Playwright currently adds this by default for context proxies; it's set
+      // explicitly so safety doesn't depend on a library default. The test
+      // "never lets the browser reach localhost around the proxy" checks it.
+      bypass: "<-loopback>",
+    },
+    serviceWorkers: "block", // fewer moving parts; scans don't need them
+    acceptDownloads: false,
+    viewport: { width: 1280, height: 800 },
+  });
+
+  try {
+    const page = await context.newPage();
+    try {
+      await page.goto(verdict.url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
+    } catch (error) {
+      // If the proxy refused something, that's almost certainly why loading failed.
+      const blocked = proxy.firstBlockedReason();
+      if (blocked) throw new ScanBlockedError(`Blocked an unsafe address during the scan: ${blocked}`);
+      throw new ScanFailedError(`The page could not be loaded: ${firstLine(error)}`);
+    }
+    // A blocked redirect doesn't make loading fail: the browser just shows the
+    // proxy's "403 Forbidden" answer. If that's where we ended up, report the
+    // block instead of scanning the refusal page.
+    if (proxy.wasBlocked(new URL(page.url()).hostname)) {
+      throw new ScanBlockedError(`Blocked an unsafe address during the scan: ${proxy.firstBlockedReason()}`);
+    }
+
+    // 3. Run axe-core.
+    let axe;
+    try {
+      axe = await new AxeBuilder({ page }).analyze();
+    } catch (error) {
+      throw new ScanFailedError(`Accessibility analysis failed: ${firstLine(error)}`);
+    }
+
+    // 4. Convert to our shape.
+    const issues = axe.violations
+      .map((rule) => toIssue(rule, maxExamplesPerIssue))
+      .sort((a, b) => IMPACTS.indexOf(a.impact) - IMPACTS.indexOf(b.impact) || b.elementCount - a.elementCount);
+
+    const counts = Object.fromEntries(IMPACTS.map((i) => [i, 0])) as Record<Impact, number>;
+    for (const issue of issues) counts[issue.impact] += 1;
+
+    return {
+      requestedUrl: rawUrl,
+      finalUrl: page.url(),
+      pageTitle: (await page.title()).slice(0, 300),
+      scannedAt: new Date(started).toISOString(),
+      durationMs: Date.now() - started,
+      score: calculateScore(issues),
+      counts,
+      issues,
+      passedRuleCount: axe.passes.length,
+      needsReviewRuleCount: axe.incomplete.length,
+      axeVersion: axe.testEngine.version,
+    };
+  } finally {
+    // Always clean up, even after an error, or memory leaks scan by scan.
+    await context.close();
+    await proxy.close();
+  }
+}
+
+function toIssue(rule: AxeRuleResult, maxExamples: number): Issue {
+  return {
+    ruleId: rule.id,
+    // axe always sets impact on failed rules; "minor" is only a safe fallback.
+    impact: (rule.impact ?? "minor") as Impact,
+    help: rule.help,
+    description: rule.description,
+    helpUrl: rule.helpUrl,
+    tags: rule.tags,
+    elementCount: rule.nodes.length,
+    examples: rule.nodes.slice(0, maxExamples).map((node) => ({
+      selector: node.target.map(String).join(" "),
+      html: node.html.length > MAX_HTML_LENGTH ? `${node.html.slice(0, MAX_HTML_LENGTH)}…` : node.html,
+    })),
+  };
+}
+
+function firstLine(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.split("\n")[0] ?? message;
+}

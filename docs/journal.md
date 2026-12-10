@@ -57,3 +57,30 @@ M1: AWS account safety, before anything is created on AWS.
 
 **AWS account on the Free plan.**
 - The Free plan can't be charged, lasts 6 months or until the credits are used, and closes the account when it ends (see [concepts/aws-free-plan.md](concepts/aws-free-plan.md)). The project is set up so that code (GitHub) and data (Neon) don't depend on the account surviving.
+
+---
+
+## 2026-12-10: Scanner core (M2a)
+
+### Built
+- `scanUrl()`: opens a page in a fresh headless Chromium context, runs axe-core, and returns a compact result: issues grouped by impact, a few example elements per issue, counts, and a score.
+- **Score:** 100 minus a penalty per *failed rule* (critical 10, serious 7, moderate 3, minor 1), never below 0. Counting rules rather than elements was deliberate: 40 images without alt text are one problem to fix, and counting elements would push nearly every real site to 0. The score is labelled as this project's own rule of thumb for tracking change over time, not an official measure.
+- **URL guard:** only http/https, only ports 80/443, no usernames or passwords in URLs, no `localhost`/`.local`/`.internal` names, and every resolved IP address checked against private, loopback, link-local (metadata), carrier-grade NAT, documentation, multicast and reserved ranges, for IPv4 and IPv6, including IPv4 addresses hidden inside IPv6 (`::ffff:127.0.0.1`, `::ffff:a9fe:a9fe`) and NAT64.
+- 57 tests, including real-browser tests against local pages.
+
+### Challenge: the first version could be redirected to the metadata service
+- **First design:** check the submitted URL, then check every request the browser makes using Playwright's `route()` interception.
+- **What the test showed:** a page answering `302 → http://169.254.169.254/latest/meta-data/` got through. `route()` saw the first request but **not the redirect**: redirects are followed inside the browser's network stack. The request only failed in testing because there was no metadata service on the test machine. On an EC2 server it would have reached it, and the instance's temporary credentials could have leaked.
+- **Fix: an egress proxy.** Every connection the scan browser makes now goes through a small proxy inside the worker. For each connection it resolves the host itself, checks every IP address, and connects to the exact IP it checked. This also closes DNS rebinding (a name that resolves to a public address for the check and an internal one a moment later), which the first design had listed as a known gap.
+- **Second issue found by the same test:** after the fix, the blocked redirect no longer reached the metadata service, but the browser displayed the proxy's "403 Forbidden" page and the scanner scanned *that*. The proxy now remembers the hosts it refused, and a scan that ends on one is reported as blocked.
+- **Checking the tests themselves:** a test proving the browser can't reach `localhost` around the proxy passed even when the explicit proxy setting was removed. A probe showed why: Playwright already sends loopback traffic through context proxies by default, and without any proxy the same page *does* reach localhost. So the test does detect a bypass. The setting stays explicit so safety doesn't rest on a library default.
+
+### What I'd do differently
+- Test the attack (the redirect) before writing the defence. The first design looked complete on paper, and only the failing test showed it wasn't.
+
+### Notes
+- Playwright is pinned to `1.65.2` because each version expects one specific Chromium build.
+- The scanner connects directly to websites so it can check each address. It won't work inside networks that only allow traffic through an outside proxy.
+
+### Next
+M2b: Drizzle schema on Neon, the job queue and the worker loop.

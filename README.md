@@ -2,7 +2,7 @@
 
 Submit a website's address, and a background worker scans it for accessibility problems with [axe-core](https://github.com/dequelabs/axe-core) in a real headless browser. Results are stored in PostgreSQL, and a dashboard shows each site's issues, grouped by how severely they affect users, and how its score changes over time.
 
-**Status: in progress.** Milestone M0 (project setup) is done; the app itself is next. See [Milestones](#milestones).
+**Status: in progress.** The scanner core works and is tested (M2a); the database, queue and dashboard are next. See [Milestones](#milestones).
 
 ## How it will work
 
@@ -45,6 +45,9 @@ The folders fill in as the milestones are built.
 |---|---|
 | `apps/web/` | Next.js dashboard and API |
 | `apps/worker/` | The scanner worker: claims jobs, runs Playwright and axe-core, stores results |
+| `apps/worker/src/scanner/` | `scan.ts` (runs one scan), `url-guard.ts` + `blocked-ranges.ts` (which addresses are safe), `egress-proxy.ts` (enforces it during the scan), `score.ts` (0–100 score), `types.ts` (result shape) |
+| `apps/worker/src/cli/scan-url.ts` | `npm run scan`: try the scanner by hand |
+| `apps/worker/test/` | Tests, including real-browser tests against local pages in `test/fixtures/` |
 | `packages/db/` | Drizzle schema, migrations and queue queries, shared by `web` and `worker` |
 | `docs/journal.md` | Dated build notes: decisions, problems and fixes |
 | `docs/concepts/` | Short notes on the concepts this project relies on |
@@ -54,13 +57,40 @@ The folders fill in as the milestones are built.
 
 ## Running it locally
 
-Coming in milestone M2.
+Needs Node.js 22 or newer.
+
+```bash
+npm install                                   # install everything (all apps share one install)
+npx playwright install chromium               # download the browser Playwright uses (once)
+npm test                                      # run all tests
+npm run typecheck                             # check types without building
+npm run scan -- https://example.com           # scan one page and print a summary
+npm run scan -- https://example.com --json    # ...or the full result as JSON
+```
+
+The full app (database, worker, dashboard) arrives in milestone M2b/M2c.
+
+### How the scanner keeps itself safe
+
+The scanner opens addresses that strangers submit, so it must never be tricked into reaching internal addresses such as `localhost`, private networks or the cloud metadata service (an attack called SSRF; see [docs/concepts/ssrf-and-csrf.md](docs/concepts/ssrf-and-csrf.md)). Two layers:
+
+1. **URL guard** (`url-guard.ts`): before a scan, checks the scheme, port and host, looks up the host's IP addresses and refuses anything in a private or internal range (`blocked-ranges.ts`).
+2. **Egress proxy** (`egress-proxy.ts`): during the scan, *every* connection the browser makes (redirects, images, scripts, WebSockets) goes through a small proxy that repeats the check and connects only to the IP address it checked.
+
+### Common problems
+
+- **"Executable doesn't exist" when scanning or testing:** the browser isn't downloaded. Run `npx playwright install chromium`. The Playwright version is pinned (`1.65.2`) because each version expects one specific browser build.
+- **"DNS lookup failed" for a real website:** the machine can't look up public addresses directly, for example inside a locked-down network that only allows traffic through a company proxy. The scanner deliberately connects directly (so it can check each address), so it needs normal internet access.
+- **A scan is "Refused":** the URL guard or the egress proxy blocked it; the message says why. Ports other than 80/443, `localhost` and private addresses are refused on purpose.
 
 ## Milestones
 
 - [x] **M0.** Project setup: repo, README, build journal, concept notes
 - [ ] **M1.** AWS account safety: budget alerts, MFA, a non-root admin user
-- [ ] **M2.** App working locally: scanner core, queue and worker, dashboard
+- [ ] **M2.** App working locally
+  - [x] **M2a.** Scanner core: Playwright + axe-core, score, SSRF protection, tests
+  - [ ] **M2b.** Database (Neon + Drizzle), job queue and worker
+  - [ ] **M2c.** Dashboard
 - [ ] **M3.** First deployment on AWS: EC2, security group, CloudFront HTTPS
 - [ ] **M3.5.** Open to the public: SSRF protection, rate limits, private result links
 - [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback
