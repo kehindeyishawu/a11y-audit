@@ -27,10 +27,30 @@ import { checkUrl, type GuardOptions } from "./url-guard.ts";
 //
 // One proxy is started per scan, listening only on 127.0.0.1, and closed after.
 //
+// It also enforces the scan's SIZE limits, since every byte passes through it:
+//   - maxDownloadBytes: total bytes received from websites (25 MB by default).
+//     A normal page is 1-5 MB; this stops a page that streams video or keeps
+//     downloading from tying up the worker and its bandwidth.
+//   - maxConnections: HTTPS tunnels plus plain-HTTP requests (300 by default).
+//     A normal page needs 20-100. This also stops anyone using the scanner to
+//     flood some other website with requests.
+// Past either limit, every open connection is cut and new ones are refused.
+// (Inside an HTTPS tunnel the proxy can't see individual requests, only the
+// tunnel and its bytes, which is why it counts connections, not requests.)
+//
 // Development-only variant (options.upstreamProxy): instead of connecting to
 // the checked IP, hand the connection to another proxy, for development
 // machines that have no direct internet access. Hostname-to-IP checks are not
 // possible in that mode; see config.ts.
+
+export interface EgressLimits {
+  /** Stop after receiving this many bytes from websites. */
+  maxDownloadBytes?: number;
+  /** Stop after this many connections (HTTPS tunnels + plain-HTTP requests). */
+  maxConnections?: number;
+}
+
+export const DEFAULT_EGRESS_LIMITS = { maxDownloadBytes: 25 * 1024 * 1024, maxConnections: 300 };
 
 export interface EgressProxy {
   /** Address to give the browser, e.g. http://127.0.0.1:41234 */
@@ -39,11 +59,17 @@ export interface EgressProxy {
   firstBlockedReason(): string | null;
   /** True if the proxy refused connections to this host name during the scan. */
   wasBlocked(hostname: string): boolean;
+  /** Which size limit was exceeded, in words (null if none). */
+  limitExceeded(): string | null;
   close(): Promise<void>;
 }
 
-export async function startEgressProxy(options: GuardOptions = {}): Promise<EgressProxy> {
+export async function startEgressProxy(options: GuardOptions & EgressLimits = {}): Promise<EgressProxy> {
+  const { maxDownloadBytes, maxConnections } = { ...DEFAULT_EGRESS_LIMITS, ...options };
   let firstBlocked: string | null = null;
+  let limitReason: string | null = null;
+  let downloadedBytes = 0;
+  let connections = 0;
   const blockedHosts = new Set<string>();
   const openSockets = new Set<Socket>();
 
@@ -67,8 +93,33 @@ export async function startEgressProxy(options: GuardOptions = {}): Promise<Egre
     return verdict.addresses.find((a) => !isBlockedAddress(a) || allowed.has(a)) ?? null;
   }
 
+  /** Cuts every connection and refuses new ones from now on. */
+  function stopAll(reason: string) {
+    limitReason ??= reason;
+    for (const socket of openSockets) socket.destroy();
+  }
+
+  /** Counts a new connection; false if the scan is over its limits. */
+  function admitConnection(): boolean {
+    if (limitReason) return false;
+    connections += 1;
+    if (connections > maxConnections) {
+      stopAll(`it opened more than ${maxConnections} connections`);
+      return false;
+    }
+    return true;
+  }
+
+  function countDownload(chunk: Buffer) {
+    downloadedBytes += chunk.length;
+    if (downloadedBytes > maxDownloadBytes) {
+      stopAll(`it downloaded more than ${Math.round(maxDownloadBytes / 1024 / 1024)} MB`);
+    }
+  }
+
   // ----- Plain HTTP: the browser sends "GET http://host/path" to the proxy -----
   async function handleHttp(req: IncomingMessage, res: ServerResponse) {
+    if (!admitConnection()) return res.writeHead(403).end("Scan size limit reached");
     let target: URL;
     try {
       target = new URL(req.url ?? "");
@@ -88,9 +139,11 @@ export async function startEgressProxy(options: GuardOptions = {}): Promise<Egre
       { ...destination, method: req.method, headers },
       (upstreamRes) => {
         res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
+        upstreamRes.on("data", countDownload);
         upstreamRes.pipe(res);
       },
     );
+    forwarded.on("socket", track); // so stopAll can cut it too
     forwarded.on("error", () => (res.headersSent ? res.destroy() : res.writeHead(502).end("Upstream error")));
     req.pipe(forwarded);
   }
@@ -98,6 +151,10 @@ export async function startEgressProxy(options: GuardOptions = {}): Promise<Egre
   // ----- HTTPS: the browser sends "CONNECT host:443" and then encrypted bytes -----
   async function handleConnect(req: IncomingMessage, clientSocket: Socket, head: Buffer) {
     track(clientSocket);
+    if (!admitConnection()) {
+      clientSocket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      return;
+    }
     const { host, port } = splitHostPort(req.url ?? "");
     const ip = host ? await vet("https:", host, port === "443" ? "" : port) : null;
     if (!ip) {
@@ -112,6 +169,8 @@ export async function startEgressProxy(options: GuardOptions = {}): Promise<Egre
       return;
     }
     track(remote);
+    if (limitReason) return remote.destroy(); // limit reached while we were connecting
+    remote.on("data", countDownload);
     clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length) remote.write(head);
     remote.pipe(clientSocket);
@@ -138,6 +197,7 @@ export async function startEgressProxy(options: GuardOptions = {}): Promise<Egre
     url: `http://127.0.0.1:${port}`,
     firstBlockedReason: () => firstBlocked,
     wasBlocked: (hostname) => blockedHosts.has(normaliseHost(hostname)),
+    limitExceeded: () => limitReason,
     close: () =>
       new Promise<void>((resolve) => {
         for (const socket of openSockets) socket.destroy();

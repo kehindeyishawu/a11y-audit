@@ -31,7 +31,11 @@ try {
     if (!scan || scan.status === "done" || scan.status === "failed") {
       if (scan?.status === "done") {
         const suggestions = scan.issues.filter((issue) => issue.kind === "best-practice").length;
-        console.log(`Done: score ${scan.score}/100, ${scan.issues.length - suggestions} failed WCAG rules, ${suggestions} suggestions`);
+        const failed = scan.issues.length - suggestions;
+        console.log(
+          `Done: score ${scan.score}/100, ${failed} failed WCAG ${failed === 1 ? "rule" : "rules"}, ` +
+            `${suggestions} ${suggestions === 1 ? "suggestion" : "suggestions"}`,
+        );
       } else {
         console.log(`Failed: ${scan?.error}`);
       }

@@ -1,5 +1,6 @@
-import { request as httpRequest } from "node:http";
-import { describe, expect, it } from "vitest";
+import { createServer, request as httpRequest, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startEgressProxy } from "../src/scanner/egress-proxy.ts";
 
 // Talks to the proxy directly, the way a browser would, to check its decisions
@@ -67,6 +68,70 @@ describe("egress proxy", () => {
       await getThroughProxy(proxy.url, "http://169.254.169.254/");
       expect(proxy.wasBlocked("169.254.169.254")).toBe(true);
       expect(proxy.wasBlocked("example.com")).toBe(false);
+    } finally {
+      await proxy.close();
+    }
+  });
+});
+
+describe("egress proxy size limits", () => {
+  // A local "website" that sends 2 MB. The proxy is told to allow its address,
+  // which normal scans never would.
+  let site: Server;
+  let siteUrl: string;
+  let allow: { allowAddresses: string[]; allowPorts: string[] };
+  beforeAll(async () => {
+    site = createServer((_req, res) => res.end(Buffer.alloc(2 * 1024 * 1024)));
+    await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+    const port = String((site.address() as AddressInfo).port);
+    siteUrl = `http://127.0.0.1:${port}/`;
+    allow = { allowAddresses: ["127.0.0.1"], allowPorts: [port] };
+  });
+  afterAll(() => new Promise((resolve) => site.close(resolve)));
+
+  /** Downloads through the proxy; resolves with the bytes received before the end or a cut. */
+  function download(proxyUrl: string): Promise<number> {
+    const proxy = new URL(proxyUrl);
+    return new Promise((resolve) => {
+      let bytes = 0;
+      const req = httpRequest({ host: proxy.hostname, port: proxy.port, path: siteUrl }, (res) => {
+        res.on("data", (chunk: Buffer) => (bytes += chunk.length));
+        res.on("end", () => resolve(bytes));
+        res.on("error", () => resolve(bytes));
+        res.on("close", () => resolve(bytes));
+      });
+      req.on("error", () => resolve(bytes));
+      req.end();
+    });
+  }
+
+  it("passes a download that fits the limit", async () => {
+    const proxy = await startEgressProxy({ ...allow, maxDownloadBytes: 3 * 1024 * 1024 });
+    try {
+      expect(await download(proxy.url)).toBe(2 * 1024 * 1024);
+      expect(proxy.limitExceeded()).toBeNull();
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it("cuts the download off past the byte limit, and says why", async () => {
+    const proxy = await startEgressProxy({ ...allow, maxDownloadBytes: 1024 * 1024 });
+    try {
+      expect(await download(proxy.url)).toBeLessThan(2 * 1024 * 1024);
+      expect(proxy.limitExceeded()).toMatch(/downloaded more than 1 MB/);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it("refuses connections past the connection limit", async () => {
+    const proxy = await startEgressProxy({ ...allow, maxConnections: 2 });
+    try {
+      expect(await getThroughProxy(proxy.url, siteUrl)).toBe(200);
+      expect(await getThroughProxy(proxy.url, siteUrl)).toBe(200);
+      expect(await getThroughProxy(proxy.url, siteUrl).catch(() => 0)).not.toBe(200);
+      expect(proxy.limitExceeded()).toMatch(/more than 2 connections/);
     } finally {
       await proxy.close();
     }

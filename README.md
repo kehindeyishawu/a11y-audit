@@ -110,6 +110,12 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 1. **URL guard** (`url-guard.ts`): before a scan, checks the scheme, port and host, looks up the host's IP addresses and refuses anything in a private or internal range (`blocked-ranges.ts`).
 2. **Egress proxy** (`egress-proxy.ts`): during the scan, *every* connection the browser makes (redirects, images, scripts, WebSockets) goes through a small proxy that repeats the check and connects only to the IP address it checked.
 
+It also limits how much one scan can use, so a single page can't tie up the worker's only browser:
+
+- **Time:** 30 seconds to load the page, and 60 seconds for the whole scan, including running axe. A page that freezes the browser after loading is stopped too.
+- **Size:** the egress proxy stops a page that downloads more than 25 MB or opens more than 300 connections. The connection limit also stops anyone using the scanner to flood another website.
+- **Results:** at most 5 example elements per issue, each shortened to 300 characters.
+
 ### Common problems
 
 - **"Executable doesn't exist" when scanning or testing:** the browser isn't downloaded. Run `npx playwright install chromium`. The Playwright version is pinned (`1.65.2`) because each version expects one specific browser build.
@@ -122,6 +128,7 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
 - **The dashboard shows "Cannot read properties of undefined" after a schema change:** the development server keeps one database connection across reloads, and it still has the old schema. Restart `npm run dev:web` after `npm run db:migrate`.
 - **"You can start 5 new scans per hour" while developing:** the limits apply locally too. Raise `SCAN_LIMIT_PER_VISITOR_PER_HOUR` in `.env` and restart the web app, or clear the counts: `docker compose exec db psql -U a11y a11y_audit -c "delete from submissions"`.
 - **The form says scanning is switched off:** `SUBMISSIONS_ENABLED` is `false` (or, in production, not set to `true`).
+- **A scan fails with "took longer than 60 seconds" or "too big to scan":** the page hit one of the limits above. The limits are in `scan.ts` (`DEFAULTS`) and `egress-proxy.ts` (`DEFAULT_EGRESS_LIMITS`).
 - **A scan is "Refused":** the URL guard or the egress proxy blocked it; the message says why. Ports other than 80/443, `localhost` and private addresses are refused on purpose.
 
 ## Milestones
@@ -134,7 +141,8 @@ The scanner opens addresses that strangers submit, so it must never be tricked i
   - [x] **M2c.** Dashboard (checked with axe in light and dark mode, by keyboard, and at 320px)
 - [ ] **M2.5.** Public-ready, built locally
   - [x] Rate limits, daily and queue caps, submissions on/off switch
-  - [ ] Scan time and size limits, private result links, 30-day deletion, showcase list
+  - [x] Scan time and size limits
+  - [ ] Private result links, 30-day deletion, showcase list
 - [ ] **M3.** First deployment, open to the public: EC2 (or another free provider), security group, CloudFront HTTPS, server-side SSRF protections
 - [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback
 - [ ] **M5.** Monitoring: CloudWatch logs and alarms
