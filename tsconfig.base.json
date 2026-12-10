@@ -11,6 +11,11 @@
     "skipLibCheck": true, // don't type-check libraries' own type files (faster, avoids their bugs)
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": true // type-only imports must say "import type", so they vanish at runtime
+    "verbatimModuleSyntax": true, // type-only imports must say "import type", so they vanish at runtime
+    // Relative imports name the real file, "./client.ts". tsx, Vitest and Next.js
+    // all understand that, and if the code is ever compiled to JavaScript,
+    // TypeScript rewrites them to ".js".
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true
   }
 }

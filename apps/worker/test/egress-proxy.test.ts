@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 import { describe, expect, it } from "vitest";
-import { startEgressProxy } from "../src/scanner/egress-proxy.js";
+import { startEgressProxy } from "../src/scanner/egress-proxy.ts";
 
 // Talks to the proxy directly, the way a browser would, to check its decisions
 // without needing a browser.

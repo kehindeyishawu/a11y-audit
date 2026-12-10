@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { connect, type AddressInfo, type Socket } from "node:net";
-import { isBlockedAddress } from "./blocked-ranges.js";
-import { checkUrl, type GuardOptions } from "./url-guard.js";
+import { isBlockedAddress } from "./blocked-ranges.ts";
+import { checkUrl, type GuardOptions } from "./url-guard.ts";
 
 // A small "egress proxy": a gatekeeper that ALL of the scanning browser's
 // network traffic must pass through.

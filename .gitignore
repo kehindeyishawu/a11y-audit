@@ -17,6 +17,8 @@ dist/
 build/
 out/
 *.tsbuildinfo
+# Written by Next.js on every run
+next-env.d.ts
 
 # ----- Test and browser output -----
 coverage/

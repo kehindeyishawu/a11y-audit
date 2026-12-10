@@ -5,14 +5,17 @@ import {
   completeScan,
   enqueueScan,
   failScan,
+  getPageHistory,
   getScan,
+  isUuid,
+  listPages,
   InvalidUrlError,
   normalisePageUrl,
   recoverStuckScans,
   scans,
   type ScanOutcome,
-} from "../src/index.js";
-import { createTestDatabase, type TestDatabase } from "../src/testing.js";
+} from "../src/index.ts";
+import { createTestDatabase, type TestDatabase } from "../src/testing.ts";
 
 // These tests run against a real PostgreSQL (npm run db:up), in a throwaway
 // database, because the queue's correctness depends on real locking behaviour
@@ -164,5 +167,31 @@ describe("recoverStuckScans", () => {
       await recoverStuckScans(t.db, { stuckAfterMs: 5 * 60_000, maxAttempts: 3 });
     }
     expect(await getScan(t.db, scanId)).toMatchObject({ status: "failed", attempts: 3 });
+  });
+});
+
+describe("dashboard queries", () => {
+  it("lists pages with their latest scan and their last successful score", async () => {
+    const first = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    await completeScan(t.db, first.scanId, outcome({ score: 70 }));
+    const second = await enqueueScan(t.db, "https://example.com/"); // queued, not done yet
+
+    const [page] = await listPages(t.db);
+    expect(page).toMatchObject({ url: "https://example.com/", latestScanId: second.scanId, latestStatus: "queued", lastScore: 70 });
+  });
+
+  it("returns a page's scans newest first", async () => {
+    const first = await enqueueScan(t.db, "https://example.com/");
+    await claimNextScan(t.db);
+    await failScan(t.db, first.scanId, "down");
+    const second = await enqueueScan(t.db, "https://example.com/");
+    const history = await getPageHistory(t.db, first.pageId);
+    expect(history?.scans.map((s) => s.id)).toEqual([second.scanId, first.scanId]);
+  });
+
+  it("recognises well-formed ids only", () => {
+    expect(isUuid("197d18c4-c952-4a7c-99a4-2204ecfcb713")).toBe(true);
+    expect(isUuid("1 OR 1=1")).toBe(false);
   });
 });

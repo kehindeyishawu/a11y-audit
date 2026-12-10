@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import type { Db } from "./client.js";
+import type { Db } from "./client.ts";
 
 // Applies every migration in drizzle/ that this database hasn't had yet.
 // Drizzle records applied migrations in its own table (drizzle.__drizzle_migrations),

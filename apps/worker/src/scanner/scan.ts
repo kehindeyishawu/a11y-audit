@@ -1,10 +1,10 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Result as AxeRuleResult } from "axe-core";
 import type { Browser } from "playwright";
-import { startEgressProxy } from "./egress-proxy.js";
-import { calculateScore } from "./score.js";
-import { IMPACTS, type Impact, type Issue, type ScanResult } from "./types.js";
-import { checkUrl, type GuardOptions } from "./url-guard.js";
+import { startEgressProxy } from "./egress-proxy.ts";
+import { calculateScore } from "./score.ts";
+import { IMPACTS, type Impact, type Issue, type ScanResult } from "./types.ts";
+import { checkUrl, type GuardOptions } from "./url-guard.ts";
 
 // Scans one web page for accessibility problems.
 //
@@ -90,6 +90,21 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
     if (status >= 400) {
       throw new ScanFailedError(`The website answered with an error (HTTP ${status}) instead of the page.`);
     }
+
+    // Many sites fade content in when the page loads. Measured mid-fade, white
+    // text on a red button looks pink on pink, and axe reports a false contrast
+    // failure (found scanning a real site; see docs/journal.md). So wait for
+    // animations that have an end to finish, for up to 3 seconds. Endless
+    // ones (spinners, marquees) are skipped: they would never finish.
+    await page
+      .evaluate(async (maxWaitMs) => {
+        const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+        await Promise.race([
+          Promise.allSettled(finite.map((a) => a.finished)),
+          new Promise((resolve) => setTimeout(resolve, maxWaitMs)),
+        ]);
+      }, 3000)
+      .catch(() => {}); // a page that navigates away mid-wait: just scan what's there
 
     // 3. Run axe-core.
     let axe;

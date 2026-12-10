@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import type { Db } from "./client.js";
-import { issues, pages, scans, type IssueExampleJson } from "./schema.js";
+import type { Db } from "./client.ts";
+import { issues, pages, scans, type IssueExampleJson } from "./schema.ts";
 
 // The job queue, kept in PostgreSQL (see docs/concepts/job-queues.md).
 //
@@ -232,4 +232,83 @@ export async function getScan(db: Db, scanId: string) {
     // Enum order is critical, serious, moderate, minor, so ascending = most serious first.
     .orderBy(issues.impact, desc(issues.elementCount));
   return { ...scan, url: page?.url ?? "", issues: scanIssues };
+}
+
+export interface PageSummary {
+  pageId: string;
+  url: string;
+  /** The most recent scan, whatever its status. */
+  latestScanId: string;
+  latestStatus: "queued" | "running" | "done" | "failed";
+  latestQueuedAt: Date;
+  /** Score and time of the most recent SUCCESSFUL scan (null if none yet). */
+  lastScore: number | null;
+  lastScannedAt: Date | null;
+}
+
+/** Every page with its latest scan and latest score, most recently submitted first. */
+export async function listPages(db: Db, limit = 100): Promise<PageSummary[]> {
+  // LATERAL lets each page run its own small "latest scan" subquery. Both are
+  // answered from the (page_id, queued_at DESC) index without reading old scans.
+  const result = await db.execute<{
+    page_id: string;
+    url: string;
+    latest_scan_id: string;
+    latest_status: PageSummary["latestStatus"];
+    latest_queued_at: string;
+    last_score: number | null;
+    last_scanned_at: string | null;
+  }>(sql`
+    SELECT p.id AS page_id, p.url,
+           latest.id AS latest_scan_id, latest.status AS latest_status, latest.queued_at AS latest_queued_at,
+           done.score AS last_score, done.finished_at AS last_scanned_at
+      FROM pages p
+      JOIN LATERAL (
+             SELECT id, status, queued_at FROM scans
+              WHERE page_id = p.id ORDER BY queued_at DESC LIMIT 1
+           ) latest ON true
+      LEFT JOIN LATERAL (
+             SELECT score, finished_at FROM scans
+              WHERE page_id = p.id AND status = 'done' ORDER BY queued_at DESC LIMIT 1
+           ) done ON true
+     ORDER BY latest.queued_at DESC
+     LIMIT ${limit}
+  `);
+  return result.rows.map((r) => ({
+    pageId: r.page_id,
+    url: r.url,
+    latestScanId: r.latest_scan_id,
+    latestStatus: r.latest_status,
+    latestQueuedAt: new Date(r.latest_queued_at),
+    lastScore: r.last_score,
+    lastScannedAt: r.last_scanned_at ? new Date(r.last_scanned_at) : null,
+  }));
+}
+
+/** One page and all its scans, newest first (for the history view). Null if not found. */
+export async function getPageHistory(db: Db, pageId: string) {
+  const [page] = await db.select().from(pages).where(eq(pages.id, pageId));
+  if (!page) return null;
+  const history = await db
+    .select({
+      id: scans.id,
+      status: scans.status,
+      score: scans.score,
+      error: scans.error,
+      queuedAt: scans.queuedAt,
+      finishedAt: scans.finishedAt,
+      criticalCount: scans.criticalCount,
+      seriousCount: scans.seriousCount,
+      moderateCount: scans.moderateCount,
+      minorCount: scans.minorCount,
+    })
+    .from(scans)
+    .where(eq(scans.pageId, pageId))
+    .orderBy(desc(scans.queuedAt));
+  return { ...page, scans: history };
+}
+
+/** True if the text is a well-formed UUID (ids in URLs come from visitors, so check before querying). */
+export function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { createDatabase, type Database } from "./client.js";
-import { runMigrations } from "./migrate.js";
+import { createDatabase, type Database } from "./client.ts";
+import { runMigrations } from "./migrate.ts";
 
 // Test helper: gives each test suite its own freshly migrated database on the
 // local Docker PostgreSQL, so tests never touch development data and can't
