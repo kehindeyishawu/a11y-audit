@@ -251,3 +251,12 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - AWS set up an empty console project during onboarding. It is left unused: resources are created one by one, deliberately, so every part of the setup is understood (and later describable in Terraform), and wizards tend to add costly extras such as NAT gateways or load balancers.
 - The phone number isn't verified yet. M1 doesn't need it (MFA will use an authenticator app, not SMS); to be checked before M3 in case AWS requires it to launch servers.
 - **M3 stays on AWS** now that the account is back.
+
+---
+
+## 2026-12-12: Region changes to Stockholm; AWS on hold again
+
+- **What happened:** on the new AWS console, the region belongs to the *project*, and the account's only project was created in Stockholm (`eu-north-1`). The Free plan allows **one project**. Closing it to start a new one in Frankfurt doesn't free the slot: a closed project can be reopened for 90 days and still counts during that time. So no new project, and for now no usable one. Next step: reopen it (if the console offers that) or ask AWS support to reverse the closure.
+- **Decision:** stay in Stockholm. The server goes to `eu-north-1`; the database goes to Neon's nearest region, Frankfurt (`aws-eu-central-1`), since Neon has no Stockholm region and can't move a database between regions later.
+- **Cost of the decision:** each query crosses Stockholm–Frankfurt, roughly 20-30 ms. A dashboard page makes 2-4 queries, so about 0.1 s slower per page. Acceptable; noted for the case study as a real constraint, not a design choice.
+- **Lesson:** on a new account, read how the console scopes things (projects, regions, limits) before creating or closing anything; a "delete" can be a 90-day soft delete that blocks what comes next.
