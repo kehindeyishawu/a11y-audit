@@ -242,3 +242,12 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Checked a guess and corrected it:** I wrote the subquery with full table names expecting the same Drizzle trap as before. Putting `${pages.id}` back still passed: in a DELETE, Drizzle writes `"pages"."id"` in full. The comment now says that, and that spelling names out is just the safe habit.
 - **Noted for M3:** the worker's 5-minute safety-net check queries the database every 5 minutes. Neon's free tier suspends after about 5 minutes idle, so this would keep it awake around the clock and use up compute hours. In production the safety net should run much less often (e.g. every 30-60 minutes); the doorbell handles normal work.
 - **M2.5 complete.** Everything listed under "Public submissions" is built and tested locally.
+
+---
+
+## 2026-12-11: AWS account restored; M1 resumes
+
+- The account (on hold since sign-up over an address check) is active on the **Free plan**: $100 in credits, up to $100 more for completing activities, no charges within the Free Tier terms. The plan ends on **11 June 2027** or when the credits run out, whichever comes first. This matches [concepts/aws-free-plan.md](concepts/aws-free-plan.md).
+- AWS set up an empty console project during onboarding. It is left unused: resources are created one by one, deliberately, so every part of the setup is understood (and later describable in Terraform), and wizards tend to add costly extras such as NAT gateways or load balancers.
+- The phone number isn't verified yet. M1 doesn't need it (MFA will use an authenticator app, not SMS); to be checked before M3 in case AWS requires it to launch servers.
+- **M3 stays on AWS** now that the account is back.
