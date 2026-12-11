@@ -8,7 +8,10 @@ import {
   getPageHistory,
   getScan,
   isUuid,
+  deleteExpiredData,
+  issues,
   listShowcasedPages,
+  submissions,
   setShowcased,
   InvalidUrlError,
   normalisePageUrl,
@@ -295,5 +298,49 @@ describe("privacy of visitors' scans", () => {
     const { pageId } = await setShowcased(t.db, "https://show.example/", true);
     await setShowcased(t.db, "https://show.example/", false);
     expect(await getPageHistory(t.db, pageId)).toBeNull();
+  });
+});
+
+describe("deleteExpiredData", () => {
+  const age = (scanId: string, days: number) =>
+    t.db.update(scans).set({ queuedAt: sql`now() - make_interval(days => ${days})` }).where(eq(scans.id, scanId));
+
+  it("deletes visitors' results older than 30 days, with their issues and their now-empty page", async () => {
+    const old = await finishedScan("https://private.example/", "visitor");
+    await age(old, 31);
+
+    expect(await deleteExpiredData(t.db)).toMatchObject({ scans: 1, pages: 1 });
+    expect(await getScan(t.db, old)).toBeNull();
+    const [left] = await t.db.select({ count: sql<number>`count(*)::int` }).from(issues);
+    expect(left?.count).toBe(0);
+  });
+
+  it("keeps recent visitor results, owner scans, and scans still in progress", async () => {
+    const recent = await finishedScan("https://a.example/", "visitor");
+    await age(recent, 29);
+    const owner = await finishedScan("https://b.example/", "owner");
+    await age(owner, 400);
+    const { scanId: waiting } = await enqueueScan(t.db, "https://c.example/", { source: "visitor" });
+    await age(waiting, 31);
+
+    expect(await deleteExpiredData(t.db)).toMatchObject({ scans: 0, pages: 0 });
+    for (const id of [recent, owner, waiting]) expect(await getScan(t.db, id)).not.toBeNull();
+  });
+
+  it("keeps a page that still has other scans, and a showcased page even with none", async () => {
+    const old = await finishedScan("https://shared.example/", "visitor");
+    await age(old, 31);
+    await finishedScan("https://shared.example/", "visitor"); // recent scan of the same page
+    await setShowcased(t.db, "https://empty-showcase.example/", true);
+
+    expect(await deleteExpiredData(t.db)).toMatchObject({ scans: 1, pages: 0 });
+  });
+
+  it("deletes rate-limit hashes older than a day", async () => {
+    await t.db.insert(submissions).values([
+      { visitorKey: "old", submittedAt: sql`now() - interval '25 hours'` },
+      { visitorKey: "new" },
+    ]);
+    expect(await deleteExpiredData(t.db)).toMatchObject({ submissions: 1 });
   });
 });

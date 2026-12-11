@@ -1,4 +1,4 @@
-import { getScan, isUuid } from "@a11y-audit/db";
+import { getScan, isUuid, VISITOR_RESULT_RETENTION_DAYS } from "@a11y-audit/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Breadcrumbs, type Crumb } from "@/components/Breadcrumbs";
@@ -7,7 +7,7 @@ import { RescanButton } from "@/components/RescanButton";
 import { ScoreBadge } from "@/components/ScoreBadge";
 import { StatusPoller } from "@/components/StatusPoller";
 import { getDb } from "@/lib/db";
-import { displayUrl, formatDateTime, IMPACT_LABEL, STATUS_LABEL, timeAgo } from "@/lib/format";
+import { displayUrl, formatDate, formatDateTime, IMPACT_LABEL, STATUS_LABEL, timeAgo } from "@/lib/format";
 import { getSubmissionSettings } from "@/lib/submissions";
 
 export const dynamic = "force-dynamic";
@@ -153,7 +153,14 @@ export default async function ScanPage({ params }: Props) {
         </>
       )}
 
-      <p className="muted">Submitted {formatDateTime(scan.queuedAt)}</p>
+      <p className="muted">
+        Submitted {formatDateTime(scan.queuedAt)}.
+        {/* Owner scans are the public history and are kept; visitors' expire. */}
+        {scan.source === "visitor" &&
+          ` This result will be deleted on ${formatDate(
+            new Date(scan.queuedAt.getTime() + VISITOR_RESULT_RETENTION_DAYS * 24 * 60 * 60_000),
+          )}.`}
+      </p>
     </>
   );
 }

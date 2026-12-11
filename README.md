@@ -98,7 +98,7 @@ npm run showcase -- list
 npm run enqueue -- https://example.com/           # rescan it; adds a point to its history
 ```
 
-Visitors who submit a page that finished scanning in the last 10 minutes get that result instead of a new scan ("Scan again now" forces a new one).
+Visitors who submit a page that finished scanning in the last 10 minutes get that result instead of a new scan ("Scan again now" forces a new one). Visitors' results are deleted after 30 days (the result page shows the date); the worker checks once at start-up and then daily, and logs what it deleted (`"expired data deleted"`). Owner scans are kept.
 
 After changing `packages/db/src/schema.ts`, run `npm run db:generate` to write a new migration file, check the SQL it produced, then `npm run db:migrate`. To wipe the local database completely: `docker compose down -v`.
 
@@ -150,11 +150,11 @@ It also limits how much one scan can use, so a single page can't tie up the work
   - [x] **M2a.** Scanner core: Playwright + axe-core, score, SSRF protection, tests
   - [x] **M2b.** Database (PostgreSQL + Drizzle), job queue and worker service
   - [x] **M2c.** Dashboard (checked with axe in light and dark mode, by keyboard, and at 320px)
-- [ ] **M2.5.** Public-ready, built locally
+- [x] **M2.5.** Public-ready, built locally
   - [x] Rate limits, daily and queue caps, submissions on/off switch
   - [x] Scan time and size limits
   - [x] Private result links, showcase list, 10-minute shared results
-  - [ ] 30-day deletion of visitors' scans
+  - [x] 30-day deletion of visitors' scans
 - [ ] **M3.** First deployment, open to the public: EC2 (or another free provider), security group, CloudFront HTTPS, server-side SSRF protections
 - [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback
 - [ ] **M5.** Monitoring: CloudWatch logs and alarms
