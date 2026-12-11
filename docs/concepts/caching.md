@@ -47,4 +47,4 @@ Browser cache → CDN / edge cache → server → app cache (e.g. Redis) → dat
 - Next.js gives built files hashed names, so browsers can cache them long-term.
 - Public result pages can carry `Cache-Control` headers, and CloudFront can cache them.
 - GitHub Actions will cache dependencies between pipeline runs (M4).
-- A rule like "don't re-scan the same URL more than once every few minutes" applies cache thinking to protect the server.
+- **Shared results (built 2026-12-11).** A visitor who submits a page that finished scanning less than 10 minutes ago gets that result instead of a new scan: the database row *is* the cached answer, the page's URL is the key, and 10 minutes is the TTL. Applying the questions above: *who may share it?* everyone, because a result holds nothing about who asked; *how stale may it be?* 10 minutes, and the page says how old the result is; *invalidation:* "Scan again now" skips the cache for someone who has just fixed their site. Only successful results are reused, never failures. Owner scans never come from the cache, because they form the public history.

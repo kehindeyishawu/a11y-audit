@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 // The database tables, written in TypeScript. drizzle-kit turns changes to this
 // file into SQL migration files (see drizzle.config.ts).
@@ -15,6 +15,9 @@ import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "d
 //   (counts against the score) or a best-practice suggestion (doesn't).
 
 export const scanStatus = pgEnum("scan_status", ["queued", "running", "done", "failed"]);
+// Who asked for a scan: a public visitor (private result, rate-limited), or the
+// owner (commands; these make up the public history of showcased pages).
+export const scanSource = pgEnum("scan_source", ["visitor", "owner"]);
 export const impact = pgEnum("impact", ["critical", "serious", "moderate", "minor"]);
 // "wcag" failures lower the score; "best-practice" ones are shown as suggestions.
 export const issueKind = pgEnum("issue_kind", ["wcag", "best-practice"]);
@@ -24,6 +27,10 @@ export const pages = pgTable("pages", {
   // Normalised (see normalisePageUrl in queue.ts), and unique, so the same page
   // submitted twice shares one history instead of starting two.
   url: text().notNull().unique(),
+  // Chosen by the owner (npm run showcase). Only showcased pages appear on the
+  // home page and have a public history; every other scan is reachable only
+  // through its own unguessable link.
+  showcased: boolean().notNull().default(false),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -38,6 +45,7 @@ export const scans = pgTable(
 
     // ----- The job part -----
     status: scanStatus().notNull().default("queued"),
+    source: scanSource().notNull(),
     /** How many times a worker has started this scan (for retrying after a crash). */
     attempts: integer().notNull().default(0),
     /** Why it failed, in words a user can read. */

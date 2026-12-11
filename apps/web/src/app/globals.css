@@ -24,6 +24,14 @@
   --impact-moderate: #fbb315;
   --impact-minor: #9c9c9c;
   --error: #b3261e;
+  /* Score bands: soft tint + darker text of the same hue (text 5.7:1 or more
+     on its tint). Always shown with the band's name. */
+  --score-good-bg: #e7f4ea;
+  --score-good-text: #1d6b33;
+  --score-fair-bg: #fdf2d9;
+  --score-fair-text: #7a4d00;
+  --score-poor-bg: #fce6e5;
+  --score-poor-text: #a3262a;
   --radius: 8px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
@@ -43,6 +51,13 @@
     --grid: #2c2c2c;
     --impact-minor: #8a8a8a;
     --error: #f2b8b5;
+    /* Dark mode: deep tints, light text (8:1 or more). */
+    --score-good-bg: #15301e;
+    --score-good-text: #8fd6a4;
+    --score-fair-bg: #33290f;
+    --score-fair-text: #f0c66b;
+    --score-poor-bg: #3b1b1b;
+    --score-poor-text: #f4a7a5;
   }
 }
 
@@ -358,4 +373,102 @@ th.num {
 }
 .chart-tooltip strong {
   font-size: 1rem;
+}
+
+/* ----- Score badges (soft colours by band) ----- */
+.score-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--band-bg);
+  color: var(--band-text);
+  /* A faint edge in the same hue; the meaning is carried by the word. */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--band-text) 25%, transparent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.score-badge .score-number {
+  font-weight: 700;
+}
+.score-badge .score-out-of {
+  font-weight: 400;
+  font-size: 0.8em;
+}
+.score-badge .score-band {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.score-badge-large {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+}
+.score-badge-large .score-number {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+.score-badge-large .score-out-of {
+  font-size: 1rem;
+}
+.score-good { --band-bg: var(--score-good-bg); --band-text: var(--score-good-text); }
+.score-fair { --band-bg: var(--score-fair-bg); --band-text: var(--score-fair-text); }
+.score-poor { --band-bg: var(--score-poor-bg); --band-text: var(--score-poor-text); }
+
+/* ----- Back link and breadcrumb ----- */
+.page-nav {
+  margin-bottom: 1rem;
+  font-size: 0.9375rem;
+}
+.back-link {
+  display: inline-block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere; /* it can contain a long URL with no spaces */
+  /* Comfortable target for touch and pointer (WCAG 2.2 asks for 24px). */
+  padding: 0.25rem 0;
+}
+.breadcrumbs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  color: var(--text-secondary);
+}
+.breadcrumbs li {
+  overflow-wrap: anywhere; /* long URLs wrap instead of overflowing */
+}
+/* The separator is decoration. CSS-drawn text can still be read aloud, so the
+   second line gives it empty alternative text ("/" then / ""); browsers that
+   don't understand that syntax use the first line. */
+.breadcrumbs li + li::before {
+  content: "/";
+  content: "/" / "";
+  margin-right: 0.25rem;
+  color: var(--text-secondary);
+}
+.breadcrumbs [aria-current="page"] {
+  color: var(--text-primary);
+}
+
+.result-age {
+  margin: 0.5rem 0 0;
+}
+.result-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+.result-freshness .result-age {
+  margin: 0;
+}
+.rescan-form .field-error {
+  flex-basis: 100%;
 }
