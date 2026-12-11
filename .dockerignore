@@ -1,0 +1,23 @@
+# Files Docker never copies into an image. Keeps builds fast and, more
+# importantly, keeps secrets and local junk out of images.
+
+# Secrets: .env holds local settings; images get settings from the
+# environment at run time instead (docker-compose.yml, or the server).
+.env
+**/.env
+
+# Installed and built on the developer's machine; each image installs and
+# builds its own, for its own operating system and CPU.
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+**/next-env.d.ts
+
+# Not needed to run the app.
+.git
+docs
+**/test
+**/test-results
+**/.playwright-cli
+*.md
+!packages/db/drizzle/**
