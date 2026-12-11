@@ -8,7 +8,8 @@ import {
   getPageHistory,
   getScan,
   isUuid,
-  listPages,
+  listShowcasedPages,
+  setShowcased,
   InvalidUrlError,
   normalisePageUrl,
   recoverStuckScans,
@@ -171,17 +172,19 @@ describe("recoverStuckScans", () => {
 });
 
 describe("dashboard queries", () => {
-  it("lists pages with their latest scan and their last successful score", async () => {
+  it("lists showcased pages with their latest scan and their last successful score", async () => {
+    await setShowcased(t.db, "https://example.com/", true);
     const first = await enqueueScan(t.db, "https://example.com/");
     await claimNextScan(t.db);
     await completeScan(t.db, first.scanId, outcome({ score: 70 }));
     const second = await enqueueScan(t.db, "https://example.com/"); // queued, not done yet
 
-    const [page] = await listPages(t.db);
+    const [page] = await listShowcasedPages(t.db);
     expect(page).toMatchObject({ url: "https://example.com/", latestScanId: second.scanId, latestStatus: "queued", lastScore: 70 });
   });
 
   it("returns a page's scans newest first", async () => {
+    await setShowcased(t.db, "https://example.com/", true);
     const first = await enqueueScan(t.db, "https://example.com/");
     await claimNextScan(t.db);
     await failScan(t.db, first.scanId, "down");
@@ -191,6 +194,7 @@ describe("dashboard queries", () => {
   });
 
   it("counts each finished scan's best-practice suggestions for the history table", async () => {
+    await setShowcased(t.db, "https://example.com/", true);
     const first = await enqueueScan(t.db, "https://example.com/");
     await claimNextScan(t.db);
     const suggestion = { ruleId: "region", kind: "best-practice" as const, impact: "moderate" as const, help: "Landmarks", description: "d", helpUrl: "https://x/r", tags: ["best-practice"], elementCount: 2, examples: [] };
@@ -207,5 +211,89 @@ describe("dashboard queries", () => {
   it("recognises well-formed ids only", () => {
     expect(isUuid("197d18c4-c952-4a7c-99a4-2204ecfcb713")).toBe(true);
     expect(isUuid("1 OR 1=1")).toBe(false);
+  });
+});
+
+/** Queues, claims and completes a scan: a finished result, as the worker would leave it. */
+async function finishedScan(url: string, source: "visitor" | "owner") {
+  const { scanId } = await enqueueScan(t.db, url, { source });
+  await claimNextScan(t.db);
+  await completeScan(t.db, scanId, outcome());
+  return scanId;
+}
+
+describe("sharing results between visitors", () => {
+  const TEN_MINUTES = 10 * 60_000;
+
+  it("gives a second visitor the same scan while it is still waiting", async () => {
+    const a = await enqueueScan(t.db, "https://example.com/", { source: "visitor" });
+    const b = await enqueueScan(t.db, "https://example.com/", { source: "visitor" });
+    expect(b).toMatchObject({ scanId: a.scanId, created: false });
+  });
+
+  it("gives a visitor a result that finished within the reuse window", async () => {
+    const first = await finishedScan("https://example.com/", "visitor");
+    const again = await enqueueScan(t.db, "https://example.com/", { source: "visitor", reuseResultWithinMs: TEN_MINUTES });
+    expect(again).toMatchObject({ scanId: first, created: false });
+  });
+
+  it("scans again once the result is older than the window", async () => {
+    const first = await finishedScan("https://example.com/", "visitor");
+    await t.db.update(scans).set({ finishedAt: sql`now() - interval '11 minutes'` }).where(eq(scans.id, first));
+    const again = await enqueueScan(t.db, "https://example.com/", { source: "visitor", reuseResultWithinMs: TEN_MINUTES });
+    expect(again.created).toBe(true);
+  });
+
+  it("scans again when asked for a fresh result (no reuse window)", async () => {
+    await finishedScan("https://example.com/", "visitor");
+    const again = await enqueueScan(t.db, "https://example.com/", { source: "visitor" });
+    expect(again.created).toBe(true);
+  });
+
+  it("never serves a failed scan as a shared result", async () => {
+    const { scanId } = await enqueueScan(t.db, "https://example.com/", { source: "visitor" });
+    await claimNextScan(t.db);
+    await failScan(t.db, scanId, "down");
+    const again = await enqueueScan(t.db, "https://example.com/", { source: "visitor", reuseResultWithinMs: TEN_MINUTES });
+    expect(again.created).toBe(true);
+  });
+
+  it("never gives the owner a visitor's scan (the public history holds owner scans only)", async () => {
+    const visitor = await enqueueScan(t.db, "https://example.com/", { source: "visitor" });
+    const owner = await enqueueScan(t.db, "https://example.com/", { source: "owner" });
+    expect(owner.scanId).not.toBe(visitor.scanId);
+  });
+});
+
+describe("privacy of visitors' scans", () => {
+  it("lists only showcased pages, and only from owner scans", async () => {
+    await finishedScan("https://private.example/", "visitor");
+    await setShowcased(t.db, "https://show.example/", true);
+    await finishedScan("https://show.example/", "owner");
+    await finishedScan("https://show-only-visitors.example/", "visitor");
+    await setShowcased(t.db, "https://show-only-visitors.example/", true); // showcased, but no owner scan yet
+
+    expect((await listShowcasedPages(t.db)).map((p) => p.url)).toEqual(["https://show.example/"]);
+  });
+
+  it("has no public history for a page that isn't showcased", async () => {
+    await finishedScan("https://private.example/", "visitor");
+    const scan = await getScan(t.db, (await enqueueScan(t.db, "https://private.example/", { source: "visitor" })).scanId);
+    expect(scan?.showcased).toBe(false);
+    expect(await getPageHistory(t.db, scan!.pageId)).toBeNull();
+  });
+
+  it("leaves visitors' scans out of a showcased page's history", async () => {
+    const { pageId } = await setShowcased(t.db, "https://show.example/", true);
+    const owner = await finishedScan("https://show.example/", "owner");
+    await finishedScan("https://show.example/", "visitor");
+
+    expect((await getPageHistory(t.db, pageId))?.scans.map((s) => s.id)).toEqual([owner]);
+  });
+
+  it("hides a page again when it is removed from the showcase", async () => {
+    const { pageId } = await setShowcased(t.db, "https://show.example/", true);
+    await setShowcased(t.db, "https://show.example/", false);
+    expect(await getPageHistory(t.db, pageId)).toBeNull();
   });
 });

@@ -1,10 +1,14 @@
 import { getScan, isUuid } from "@a11y-audit/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Breadcrumbs, type Crumb } from "@/components/Breadcrumbs";
 import { IssueList } from "@/components/IssueList";
+import { RescanButton } from "@/components/RescanButton";
+import { ScoreBadge } from "@/components/ScoreBadge";
 import { StatusPoller } from "@/components/StatusPoller";
 import { getDb } from "@/lib/db";
-import { formatDateTime, IMPACT_LABEL, STATUS_LABEL } from "@/lib/format";
+import { displayUrl, formatDateTime, IMPACT_LABEL, STATUS_LABEL, timeAgo } from "@/lib/format";
+import { getSubmissionSettings } from "@/lib/submissions";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +21,12 @@ async function loadScan(id: string) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const scan = await loadScan((await params).id);
-  return { title: scan ? `Scan of ${scan.url}` : "Scan not found" };
+  return {
+    title: scan ? `Scan of ${scan.url}` : "Scan not found",
+    // Results are private behind their link: ask search engines not to list
+    // them, even if a link ends up somewhere public.
+    robots: { index: false, follow: false },
+  };
 }
 
 export default async function ScanPage({ params }: Props) {
@@ -27,12 +36,20 @@ export default async function ScanPage({ params }: Props) {
   const inProgress = scan.status === "queued" || scan.status === "running";
   const suggestionCount = scan.issues.filter((issue) => issue.kind === "best-practice").length;
 
+  // Showcased pages have a public history to go back to. A visitor's own scan
+  // has no public page above it, only the home page.
+  const trail: Crumb[] = scan.showcased
+    ? [
+        { label: "Home", href: "/" },
+        { label: `History of ${displayUrl(scan.url)}`, href: `/pages/${scan.pageId}` },
+        { label: `Scan of ${formatDateTime(scan.queuedAt)}` },
+      ]
+    : [{ label: "Home", href: "/" }, { label: "Scan result" }];
+
   return (
     <>
       <StatusPoller active={inProgress} />
-      <p>
-        <a href={`/pages/${scan.pageId}`}>Score history for this page</a>
-      </p>
+      <Breadcrumbs trail={trail} />
       <h1>Scan of {scan.url}</h1>
 
       {/* A live region: when this text changes, screen readers announce it. */}
@@ -45,13 +62,20 @@ export default async function ScanPage({ params }: Props) {
 
       {scan.status === "done" && scan.score !== null && (
         <>
+          {/* How fresh is this? Results may be shared for 10 minutes. */}
+          {scan.finishedAt && (
+            <div className="result-freshness">
+              <p className="result-age">
+                Result from {timeAgo(scan.finishedAt)} ({formatDateTime(scan.finishedAt)}).
+              </p>
+              {getSubmissionSettings().submissionsEnabled && <RescanButton url={scan.url} />}
+            </div>
+          )}
+
           <div className="summary-grid">
             <div className="card">
               <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Score</h2>
-              <p className="score" style={{ margin: 0 }}>
-                {scan.score}
-                <small>/100</small>
-              </p>
+              <ScoreBadge score={scan.score} size="large" />
               {/* The best-practice mark: separate from the score on purpose, so
                   the number always means "WCAG failures found" (see journal). */}
               <p style={{ margin: "0.5rem 0 0" }}>

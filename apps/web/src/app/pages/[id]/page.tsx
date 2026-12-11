@@ -1,12 +1,12 @@
 import { getPageHistory, isUuid } from "@a11y-audit/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { ScoreBadge } from "@/components/ScoreBadge";
 import { ScoreHistoryChart } from "@/components/ScoreHistoryChart";
 import { StatusPoller } from "@/components/StatusPoller";
-import { SubmitForm } from "@/components/SubmitForm";
 import { getDb } from "@/lib/db";
-import { getSubmissionSettings, SUBMISSIONS_OFF_MESSAGE } from "@/lib/submissions";
-import { formatDateTime, STATUS_LABEL } from "@/lib/format";
+import { displayUrl, formatDateTime, STATUS_LABEL } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -41,23 +41,13 @@ export default async function PageHistoryPage({ params }: Props) {
   return (
     <>
       <StatusPoller active={inProgress} />
+      <Breadcrumbs trail={[{ label: "Home", href: "/" }, { label: `History of ${displayUrl(page.url)}` }]} />
       <h1>History of {page.url}</h1>
       <p className="lede">
         <a href={page.url} target="_blank" rel="noreferrer">
           Open the page<span className="visually-hidden"> (opens in a new tab)</span>
         </a>
       </p>
-
-      <section aria-labelledby="rescan-heading" className="card">
-        <h2 id="rescan-heading" style={{ marginTop: 0, fontSize: "1rem" }}>
-          Scan this page again
-        </h2>
-        {getSubmissionSettings().submissionsEnabled ? (
-          <SubmitForm defaultUrl={page.url} buttonLabel="Scan again" />
-        ) : (
-          <p>{SUBMISSIONS_OFF_MESSAGE}</p>
-        )}
-      </section>
 
       <section aria-labelledby="chart-heading">
         <h2 id="chart-heading">Score over time</h2>
@@ -92,7 +82,7 @@ export default async function PageHistoryPage({ params }: Props) {
                     <a href={`/scans/${scan.id}`}>{formatDateTime(scan.queuedAt)}</a>
                   </td>
                   <td>{STATUS_LABEL[scan.status]}</td>
-                  <td className="num">{scan.score ?? "–"}</td>
+                  <td className="num">{scan.score === null ? "–" : <ScoreBadge score={scan.score} />}</td>
                   <td className="num">{scan.criticalCount ?? "–"}</td>
                   <td className="num">{scan.seriousCount ?? "–"}</td>
                   <td className="num">{scan.moderateCount ?? "–"}</td>

@@ -72,15 +72,34 @@ const SUBMISSION_LOCK_ID = 7_301_001;
 export interface EnqueueResult {
   scanId: string;
   pageId: string;
-  /** False when this page already had a scan waiting or running, which was reused. */
+  /** False when an existing scan was reused (one waiting or running, or a recent result). */
   created: boolean;
 }
 
+export interface EnqueueOptions {
+  /** Who is asking. Default "owner" (the commands). The web app passes "visitor". */
+  source?: "visitor" | "owner";
+  /** Public submissions only: refuse a new scan past these limits. */
+  limits?: SubmissionLimits;
+  /**
+   * Visitors only: if the page has a successful scan that finished less than
+   * this long ago, return it instead of scanning again (a short-lived cache).
+   * Leave out to always scan fresh ("Scan again now").
+   */
+  reuseResultWithinMs?: number;
+}
+
 /**
- * Queues a scan of a URL. If the page already has a scan queued or running,
- * returns that one instead of adding a duplicate: pressing "Scan" five times
- * shouldn't make the worker do the same work five times. Reusing a scan is
- * free, so it never counts against the limits.
+ * Queues a scan of a URL, or shares an existing one:
+ *  - a scan of this page that is already waiting or running: pressing "Scan"
+ *    five times, or five people scanning one popular link, shouldn't make the
+ *    worker do the same work five times;
+ *  - for visitors, a successful scan that finished within `reuseResultWithinMs`.
+ * Shared scans carry nothing about who asked, so sharing them is private.
+ * Reusing a scan is free, so it never counts against the limits.
+ *
+ * Owner scans are never served from a visitor's scan: they make up the public
+ * history of showcased pages, which should contain only the owner's scans.
  *
  * With `limits` (public submissions), a NEW scan is refused with a
  * SubmissionLimitError when the queue is full, the daily total is reached, or
@@ -89,7 +108,8 @@ export interface EnqueueResult {
  * Only basic URL checks happen here. The full safety check (url-guard) runs in
  * the worker, which is the part that actually opens the page.
  */
-export async function enqueueScan(db: Db, rawUrl: string, limits?: SubmissionLimits): Promise<EnqueueResult> {
+export async function enqueueScan(db: Db, rawUrl: string, options: EnqueueOptions = {}): Promise<EnqueueResult> {
+  const { source = "owner", limits, reuseResultWithinMs } = options;
   const url = normalisePageUrl(rawUrl);
 
   // A transaction: every check and insert happens together, or none does.
@@ -118,13 +138,35 @@ export async function enqueueScan(db: Db, rawUrl: string, limits?: SubmissionLim
     const [pending] = await tx
       .select({ id: scans.id })
       .from(scans)
-      .where(and(eq(scans.pageId, page.id), inArray(scans.status, ["queued", "running"])))
+      .where(
+        and(
+          eq(scans.pageId, page.id),
+          inArray(scans.status, ["queued", "running"]),
+          source === "owner" ? eq(scans.source, "owner") : undefined,
+        ),
+      )
       .limit(1);
     if (pending) return { scanId: pending.id, pageId: page.id, created: false };
 
+    if (source === "visitor" && reuseResultWithinMs !== undefined) {
+      const [recent] = await tx
+        .select({ id: scans.id })
+        .from(scans)
+        .where(
+          and(
+            eq(scans.pageId, page.id),
+            eq(scans.status, "done"),
+            sql`${scans.finishedAt} > now() - make_interval(secs => ${reuseResultWithinMs / 1000})`,
+          ),
+        )
+        .orderBy(desc(scans.finishedAt))
+        .limit(1);
+      if (recent) return { scanId: recent.id, pageId: page.id, created: false };
+    }
+
     if (limits) await checkLimits(tx, limits);
 
-    const [scan] = await tx.insert(scans).values({ pageId: page.id }).returning({ id: scans.id });
+    const [scan] = await tx.insert(scans).values({ pageId: page.id, source }).returning({ id: scans.id });
     if (!scan) throw new Error("Scan insert returned nothing");
     if (limits) await tx.insert(submissions).values({ visitorKey: limits.visitorKey });
     return { scanId: scan.id, pageId: page.id, created: true };
@@ -322,14 +364,14 @@ export async function recoverStuckScans(
 export async function getScan(db: Db, scanId: string) {
   const scan = await db.query.scans.findFirst({ where: eq(scans.id, scanId) });
   if (!scan) return null;
-  const [page] = await db.select({ url: pages.url }).from(pages).where(eq(pages.id, scan.pageId));
+  const [page] = await db.select({ url: pages.url, showcased: pages.showcased }).from(pages).where(eq(pages.id, scan.pageId));
   const scanIssues = await db
     .select()
     .from(issues)
     .where(eq(issues.scanId, scanId))
     // Enum order is critical, serious, moderate, minor, so ascending = most serious first.
     .orderBy(issues.impact, desc(issues.elementCount));
-  return { ...scan, url: page?.url ?? "", issues: scanIssues };
+  return { ...scan, url: page?.url ?? "", showcased: page?.showcased ?? false, issues: scanIssues };
 }
 
 export interface PageSummary {
@@ -344,8 +386,12 @@ export interface PageSummary {
   lastScannedAt: Date | null;
 }
 
-/** Every page with its latest scan and latest score, most recently submitted first. */
-export async function listPages(db: Db, limit = 100): Promise<PageSummary[]> {
+/**
+ * The showcased pages (the public home-page list), each with its latest owner
+ * scan and latest owner score, most recently scanned first. Visitors' scans
+ * never appear here.
+ */
+export async function listShowcasedPages(db: Db, limit = 100): Promise<PageSummary[]> {
   // LATERAL lets each page run its own small "latest scan" subquery. Both are
   // answered from the (page_id, queued_at DESC) index without reading old scans.
   const result = await db.execute<{
@@ -363,12 +409,13 @@ export async function listPages(db: Db, limit = 100): Promise<PageSummary[]> {
       FROM pages p
       JOIN LATERAL (
              SELECT id, status, queued_at FROM scans
-              WHERE page_id = p.id ORDER BY queued_at DESC LIMIT 1
+              WHERE page_id = p.id AND source = 'owner' ORDER BY queued_at DESC LIMIT 1
            ) latest ON true
       LEFT JOIN LATERAL (
              SELECT score, finished_at FROM scans
-              WHERE page_id = p.id AND status = 'done' ORDER BY queued_at DESC LIMIT 1
+              WHERE page_id = p.id AND source = 'owner' AND status = 'done' ORDER BY queued_at DESC LIMIT 1
            ) done ON true
+     WHERE p.showcased
      ORDER BY latest.queued_at DESC
      LIMIT ${limit}
   `);
@@ -384,8 +431,13 @@ export async function listPages(db: Db, limit = 100): Promise<PageSummary[]> {
 }
 
 /** One page and all its scans, newest first (for the history view). Null if not found. */
+/**
+ * A showcased page's public history: the owner's scans, newest first.
+ * Null for pages that aren't showcased, so visitors' pages have no public
+ * history at all (the page shows "not found", same as a page that doesn't exist).
+ */
 export async function getPageHistory(db: Db, pageId: string) {
-  const [page] = await db.select().from(pages).where(eq(pages.id, pageId));
+  const [page] = await db.select().from(pages).where(and(eq(pages.id, pageId), eq(pages.showcased, true)));
   if (!page) return null;
   const history = await db
     .select({
@@ -409,9 +461,21 @@ export async function getPageHistory(db: Db, pageId: string) {
       END`,
     })
     .from(scans)
-    .where(eq(scans.pageId, pageId))
+    .where(and(eq(scans.pageId, pageId), eq(scans.source, "owner")))
     .orderBy(desc(scans.queuedAt));
   return { ...page, scans: history };
+}
+
+/** Owner command: shows or hides a page on the public dashboard. Creates the page if needed. */
+export async function setShowcased(db: Db, rawUrl: string, showcased: boolean): Promise<{ pageId: string; url: string }> {
+  const url = normalisePageUrl(rawUrl);
+  const [page] = await db
+    .insert(pages)
+    .values({ url, showcased })
+    .onConflictDoUpdate({ target: pages.url, set: { showcased } })
+    .returning({ pageId: pages.id, url: pages.url });
+  if (!page) throw new Error("Page upsert returned nothing");
+  return page;
 }
 
 /** True if the text is a well-formed UUID (ids in URLs come from visitors, so check before querying). */

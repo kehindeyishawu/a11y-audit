@@ -43,14 +43,14 @@ The folders fill in as the milestones are built.
 
 | Path | What it will hold |
 |---|---|
-| `apps/web/src/app/` | Next.js pages: `/` (submit + list), `/scans/[id]` (live status and results), `/pages/[id]` (score history); `actions.ts` (the submit form's server code) |
-| `apps/web/src/components/` | `SubmitForm`, `StatusPoller` (refreshes while a scan runs), `IssueList`, `ScoreHistoryChart` |
+| `apps/web/src/app/` | Next.js pages: `/` (submit + showcased pages), `/scans/[id]` (live status and results, private behind its link), `/pages/[id]` (score history, showcased pages only); `actions.ts` (the submit form's server code) |
+| `apps/web/src/components/` | `SubmitForm`, `RescanButton` ("Scan again now"), `StatusPoller` (refreshes while a scan runs), `IssueList`, `ScoreBadge` (score with its colour band), `Breadcrumbs` (back link and trail), `ScoreHistoryChart` |
 | `apps/web/src/lib/` | Database connection, worker doorbell, display helpers, `visitor.ts` (which IP a request came from, hashed for the rate limits), `submissions.ts` (limit settings and on/off switch) |
 | `apps/worker/` | The scanner worker: claims jobs, runs Playwright and axe-core, stores results |
 | `apps/worker/src/scanner/` | `scan.ts` (runs one scan), `url-guard.ts` + `blocked-ranges.ts` (which addresses are safe), `egress-proxy.ts` (enforces it during the scan), `score.ts` (0–100 score), `types.ts` (result shape) |
 | `apps/worker/src/main.ts` | The worker service: starts Chromium, listens for the doorbell, runs the queue |
 | `apps/worker/src/worker/` | `queue-runner.ts` (the one-scan-at-a-time loop), `wake-server.ts` (`POST /wake`, `GET /health`), `log.ts` (one JSON line per event) |
-| `apps/worker/src/cli/` | `scan-url.ts` (`npm run scan`: scan one URL directly) and `enqueue.ts` (`npm run enqueue`: queue a scan, as the dashboard will) |
+| `apps/worker/src/cli/` | Owner commands: `scan-url.ts` (`npm run scan`: scan one URL directly), `enqueue.ts` (`npm run enqueue`: queue an owner scan) and `showcase.ts` (`npm run showcase`: choose the public pages) |
 | `apps/worker/test/` | Tests, including real-browser tests against local pages in `test/fixtures/` |
 | `packages/db/src/schema.ts` | The tables: `pages` → `scans` (each scan is also a queue job) → `issues`; `submissions` (hashed visitor keys for rate limits, kept one day) |
 | `packages/db/src/queue.ts` | Queue and results queries: enqueue (with the submission limits), claim (`FOR UPDATE SKIP LOCKED`), complete, fail, recover stuck scans |
@@ -88,6 +88,17 @@ npm run dev:web     # terminal 2: the dashboard at http://localhost:3000
 The web app reads the same root `.env` through a link at `apps/web/.env` (create it once with `ln -s ../../.env apps/web/.env`). From the terminal instead of the dashboard: `npm run enqueue -- https://example.com` queues a scan and shows its progress.
 
 Or skip the queue and scan one page directly: `npm run scan -- https://example.com` (add `--json` for the full result).
+
+**Public and private.** Visitors' results are private: each scan is reachable only through its own unguessable link, is marked `noindex`, and appears in no list. Only pages you choose are public, on the home page with a score history built from your own (owner) scans:
+
+```bash
+npm run showcase -- add https://example.com/      # show it and queue a scan
+npm run showcase -- remove https://example.com/   # hide it again (scans are kept)
+npm run showcase -- list
+npm run enqueue -- https://example.com/           # rescan it; adds a point to its history
+```
+
+Visitors who submit a page that finished scanning in the last 10 minutes get that result instead of a new scan ("Scan again now" forces a new one).
 
 After changing `packages/db/src/schema.ts`, run `npm run db:generate` to write a new migration file, check the SQL it produced, then `npm run db:migrate`. To wipe the local database completely: `docker compose down -v`.
 
@@ -142,7 +153,8 @@ It also limits how much one scan can use, so a single page can't tie up the work
 - [ ] **M2.5.** Public-ready, built locally
   - [x] Rate limits, daily and queue caps, submissions on/off switch
   - [x] Scan time and size limits
-  - [ ] Private result links, 30-day deletion, showcase list
+  - [x] Private result links, showcase list, 10-minute shared results
+  - [ ] 30-day deletion of visitors' scans
 - [ ] **M3.** First deployment, open to the public: EC2 (or another free provider), security group, CloudFront HTTPS, server-side SSRF protections
 - [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback
 - [ ] **M5.** Monitoring: CloudWatch logs and alarms

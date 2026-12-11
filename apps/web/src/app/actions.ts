@@ -21,6 +21,11 @@ export interface SubmitState {
   url?: string;
 }
 
+// Visitors who submit a page that finished scanning less than this long ago
+// get that result (and its link) instead of a new scan: instant for them, no
+// work for the worker. "Scan again now" skips it.
+const REUSE_RESULT_WITHIN_MS = 10 * 60_000;
+
 export async function submitScan(_previous: SubmitState, formData: FormData): Promise<SubmitState> {
   let url = String(formData.get("url") ?? "").trim();
   const settings = getSubmissionSettings();
@@ -33,6 +38,8 @@ export async function submitScan(_previous: SubmitState, formData: FormData): Pr
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = `https://${url}`;
 
   const ip = clientIp(await headers(), settings.ipSource);
+  // Sent by the "Scan again now" button: the visitor wants a new result.
+  const fresh = formData.get("fresh") === "1";
   const limits = {
     visitorKey: visitorKey(ip, settings.secret),
     perVisitorPerHour: settings.perVisitorPerHour,
@@ -42,7 +49,11 @@ export async function submitScan(_previous: SubmitState, formData: FormData): Pr
 
   let scanId: string;
   try {
-    ({ scanId } = await enqueueScan(getDb(), url, limits));
+    ({ scanId } = await enqueueScan(getDb(), url, {
+      source: "visitor",
+      limits,
+      reuseResultWithinMs: fresh ? undefined : REUSE_RESULT_WITHIN_MS,
+    }));
   } catch (error) {
     if (error instanceof InvalidUrlError) return { error: error.message, invalidUrl: true, url };
     if (error instanceof SubmissionLimitError) {

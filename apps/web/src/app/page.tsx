@@ -1,4 +1,5 @@
-import { listPages } from "@a11y-audit/db";
+import { listShowcasedPages } from "@a11y-audit/db";
+import { ScoreBadge } from "@/components/ScoreBadge";
 import { SubmitForm } from "@/components/SubmitForm";
 import { getDb } from "@/lib/db";
 import { getSubmissionSettings, SUBMISSIONS_OFF_MESSAGE } from "@/lib/submissions";
@@ -8,13 +9,16 @@ import { formatDateTime, STATUS_LABEL } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const pages = await listPages(getDb());
+  // Only pages the owner chose to showcase. Visitors' scans are never listed:
+  // each is reachable only through its own link.
+  const pages = await listShowcasedPages(getDb());
 
   return (
     <>
       <h1>Accessibility audit</h1>
       <p className="lede">
-        Scan a web page for accessibility problems and track how its score changes over time.
+        Scan a web page for accessibility problems. Your result is private: only people you share its link with can
+        see it.
       </p>
 
       <section aria-labelledby="scan-heading" className="card">
@@ -25,9 +29,10 @@ export default async function HomePage() {
       </section>
 
       <section aria-labelledby="pages-heading">
-        <h2 id="pages-heading">Scanned pages</h2>
+        <h2 id="pages-heading">Tracked pages</h2>
+        <p className="muted">Selected pages, rescanned from time to time to show how their score changes.</p>
         {pages.length === 0 ? (
-          <p className="muted">No pages scanned yet. Submit one above.</p>
+          <p className="muted">No pages are tracked yet.</p>
         ) : (
           <ul className="page-list">
             {pages.map((page) => (
@@ -43,10 +48,7 @@ export default async function HomePage() {
                         : ""}
                   </div>
                 </div>
-                <div className="score" aria-label={page.lastScore === null ? "No score yet" : `Score ${page.lastScore} out of 100`}>
-                  {page.lastScore ?? "–"}
-                  {page.lastScore !== null && <small>/100</small>}
-                </div>
+                {page.lastScore === null ? <span className="muted">No score yet</span> : <ScoreBadge score={page.lastScore} />}
               </li>
             ))}
           </ul>

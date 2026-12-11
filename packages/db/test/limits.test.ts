@@ -24,7 +24,7 @@ const limits = (overrides: Partial<SubmissionLimits> = {}): SubmissionLimits => 
 /** Submits and returns "ok" or the limit's reason, for compact assertions. */
 async function submit(url: string, l: SubmissionLimits) {
   try {
-    await enqueueScan(t.db, url, l);
+    await enqueueScan(t.db, url, { source: "visitor", limits: l });
     return "ok";
   } catch (error) {
     if (error instanceof SubmissionLimitError) return error.reason;
@@ -39,7 +39,7 @@ describe("per-visitor hourly limit", () => {
   it("refuses a visitor's next new scan once they reach the limit, and says when to retry", async () => {
     for (const n of [1, 2, 3]) expect(await submit(`https://example.com/${n}`, limits())).toBe("ok");
 
-    const error = await enqueueScan(t.db, "https://example.com/4", limits()).catch((e: unknown) => e);
+    const error = await enqueueScan(t.db, "https://example.com/4", { source: "visitor", limits: limits() }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SubmissionLimitError);
     expect((error as SubmissionLimitError).reason).toBe("visitor-limit");
     expect((error as SubmissionLimitError).message).toMatch(/try again in (60|59) minutes/);

@@ -16,7 +16,7 @@ if (!url) {
 
 const { db, close } = createDatabase(databaseUrlFromEnv(), { maxConnections: 1 });
 try {
-  const { scanId, created } = await enqueueScan(db, url);
+  const { scanId, created } = await enqueueScan(db, url, { source: "owner" });
   console.log(created ? `Queued scan ${scanId}` : `This page already has a scan waiting: ${scanId}`);
 
   // Ring the doorbell. If the worker isn't running, the scan simply waits in the queue.
