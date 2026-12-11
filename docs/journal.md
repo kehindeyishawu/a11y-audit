@@ -260,3 +260,17 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Decision:** stay in Stockholm. The server goes to `eu-north-1`; the database goes to Neon's nearest region, Frankfurt (`aws-eu-central-1`), since Neon has no Stockholm region and can't move a database between regions later.
 - **Cost of the decision:** each query crosses Stockholm–Frankfurt, roughly 20-30 ms. A dashboard page makes 2-4 queries, so about 0.1 s slower per page. Acceptable; noted for the case study as a real constraint, not a design choice.
 - **Lesson:** on a new account, read how the console scopes things (projects, regions, limits) before creating or closing anything; a "delete" can be a 90-day soft delete that blocks what comes next.
+
+---
+
+## 2026-12-12: The whole app in Docker Compose (end of M2)
+
+- **Images:** `web` is built in two stages: one compiles Next.js, and the final image gets only the self-contained server (`output: "standalone"`), about 400 MB. `worker` is Node plus Playwright's Chromium *headless shell* and its system libraries, about 1.3 GB, almost all of it the browser and fonts. Both run as the unprivileged `node` user, not root.
+- **Compose:** `db`, then a one-off `migrate` job (same image as the worker), then `worker` and `web`, which start only after migrations succeed. Only the web app is published, on 127.0.0.1; the worker has no published port (checked: unreachable from the host). Memory ceilings (worker 1 GB, web 512 MB) mean a runaway page kills only its container, which restarts.
+- **Problems hit:**
+  - Playwright installs browsers in the installing user's home. The install ran as root but the worker runs as `node`, so it wouldn't have found Chromium. Fixed with a shared `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`.
+  - The `migrate` job failed with "permission denied" on `drizzle/meta/_journal.json`: on this machine the file was readable only by its owner, Docker copied that as it was, and the `node` user couldn't read it. The image now makes its files world-readable after copying. (Git stores only normal permissions, so a fresh clone wouldn't hit this, but local builds would.)
+  - `tsx` moved from devDependencies to dependencies: the containers run the TypeScript with it.
+- **Checked in the containers:** a real scan through the form (W3C "news", 66, 1.9 s) with the full production checks (no development proxy); the metadata address `169.254.169.254` refused; `docker compose stop` gave a clean shutdown ("shutting down" then "stopped").
+- **Memory, measured:** web 75 MB, worker 237 MB idle with Chromium running and about 255 MB during a scan, local database 88 MB (Neon in production). About 350-400 MB for the app: a 1 GB server works, 2 GB is comfortable. Input for choosing the instance in M3.
+- **M2 is now complete**, including its last item.

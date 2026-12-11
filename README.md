@@ -59,7 +59,8 @@ The folders fill in as the milestones are built.
 | `apps/web/test/` | Tests for reading and hashing visitor addresses and the submission settings |
 | `docs/journal.md` | Dated build notes: decisions, problems and fixes |
 | `docs/concepts/` | Short notes on the concepts this project relies on |
-| `docker-compose.yml` | Local services: PostgreSQL now; web and worker containers in M3 |
+| `docker-compose.yml` | The whole app: `db`, `migrate` (one-off job), `worker`, `web`; how they connect is explained at the top of the file |
+| `apps/web/Dockerfile`, `apps/worker/Dockerfile` | How each image is built (build from the repository root); `.dockerignore` keeps secrets and local files out |
 | `.env.example` | Settings the app reads; copy to `.env` |
 
 `web` and `worker` are separate programs because a scan runs a whole browser: keeping it out of the web app means a slow or crashing scan can't take the dashboard down. They share one database package so both always agree on the tables.
@@ -84,6 +85,20 @@ Run the app, in two terminals:
 npm run worker      # terminal 1: the worker service (Ctrl+C stops it cleanly)
 npm run dev:web     # terminal 2: the dashboard at http://localhost:3000
 ```
+
+**Or run the whole app in Docker**, exactly as the server will (no Node.js needed on the machine, only Docker):
+
+```bash
+# .env needs a secret for hashing visitors' IP addresses:
+#   RATE_LIMIT_SECRET=<output of: openssl rand -hex 32>
+#   SUBMISSIONS_ENABLED=true     (off by default, as in production)
+npm run app:up      # builds the images, runs migrations, starts db, worker and web
+                    # the dashboard is at http://localhost:3000
+docker compose logs -f worker   # follow the worker's log
+npm run app:down    # stop everything (the data is kept)
+```
+
+Stop `npm run dev:web` and `npm run worker` first: the container uses port 3000 too, and two workers would share one queue. The owner commands (`npm run showcase`, `npm run enqueue`) work against the containers' database as well, since it is the same one on port 5432.
 
 The web app reads the same root `.env` through a link at `apps/web/.env` (create it once with `ln -s ../../.env apps/web/.env`). From the terminal instead of the dashboard: `npm run enqueue -- https://example.com` queues a scan and shows its progress.
 
@@ -140,6 +155,9 @@ It also limits how much one scan can use, so a single page can't tie up the work
 - **"You can start 5 new scans per hour" while developing:** the limits apply locally too. Raise `SCAN_LIMIT_PER_VISITOR_PER_HOUR` in `.env` and restart the web app, or clear the counts: `docker compose exec db psql -U a11y a11y_audit -c "delete from submissions"`.
 - **The form says scanning is switched off:** `SUBMISSIONS_ENABLED` is `false` (or, in production, not set to `true`).
 - **A scan fails with "took longer than 60 seconds" or "too big to scan":** the page hit one of the limits above. The limits are in `scan.ts` (`DEFAULTS`) and `egress-proxy.ts` (`DEFAULT_EGRESS_LIMITS`).
+- **`npm run app:up` fails with "Set RATE_LIMIT_SECRET in .env":** add it (see "Run the whole app in Docker" above).
+- **The `migrate` container exits with "permission denied":** a file on your machine was readable only by you. The worker image now makes its files readable whatever their permissions on disk; rebuild with `npm run app:up`.
+- **"port is already allocated" for 3000:** `npm run dev:web` is still running. Stop it, or stop the containers with `npm run app:down`.
 - **A scan is "Refused":** the URL guard or the egress proxy blocked it; the message says why. Ports other than 80/443, `localhost` and private addresses are refused on purpose.
 
 ## Milestones
@@ -150,6 +168,7 @@ It also limits how much one scan can use, so a single page can't tie up the work
   - [x] **M2a.** Scanner core: Playwright + axe-core, score, SSRF protection, tests
   - [x] **M2b.** Database (PostgreSQL + Drizzle), job queue and worker service
   - [x] **M2c.** Dashboard (checked with axe in light and dark mode, by keyboard, and at 320px)
+  - [x] The whole app in Docker Compose (`npm run app:up`)
 - [x] **M2.5.** Public-ready, built locally
   - [x] Rate limits, daily and queue caps, submissions on/off switch
   - [x] Scan time and size limits

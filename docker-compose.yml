@@ -1,8 +1,29 @@
-# Services for local development. Start the database with:
-#   npm run db:up        (= docker compose up -d db)
+# The whole app on one machine: database, migrations, worker and web app.
 #
-# The web app and worker get their own services here in milestone M3, when
-# they're packaged as Docker images. Until then they run directly with npm.
+#   npm run app:up     build the images and start everything (= docker compose up -d --build --wait)
+#   npm run app:down   stop everything (data is kept)
+#   npm run db:up      only the database, for development with `npm run worker`
+#                      and `npm run dev:web` (see README)
+#
+# How the services connect (Docker gives them a private network where each
+# service is reachable by its name, e.g. http://worker:4000):
+#
+#   your browser ──> web (port 3000) ──> db (5432)
+#                        │                 ^
+#                        └─ POST /wake ──> worker ── claims scans, stores results
+#
+# Only the web app is published to the computer, and only on 127.0.0.1. The
+# worker and database are reachable from inside this network only.
+#
+# The same file is used on the server in M3, with production values in the
+# server's .env (DATABASE_URL pointing at Neon, CLIENT_IP_SOURCE=cloudfront...).
+
+# Settings shared by the containers that talk to the database. YAML "anchors"
+# (&name, then *name) avoid repeating them.
+x-database-url: &database-url
+  # Inside Docker, the database is at host "db" (the service name), not
+  # localhost. On the server, DATABASE_URL in .env (Neon) replaces this.
+  DATABASE_URL: ${APP_DATABASE_URL:-postgres://a11y:a11y@db:5432/a11y_audit}
 
 services:
   db:
@@ -19,17 +40,95 @@ services:
     ports:
       # "127.0.0.1:" = only this computer can connect, not others on the same
       # Wi-Fi. Without it, Docker would listen on every network interface.
+      # (Published for development tools and tests; the app containers use
+      # the private network instead.)
       - "127.0.0.1:5432:5432"
     volumes:
       # Keeps the data in a named Docker volume, so it survives restarts.
       # Wipe it with: docker compose down -v
       - db-data:/var/lib/postgresql/data
     healthcheck:
-      # Lets "docker compose up --wait" wait until PostgreSQL accepts connections.
+      # Lets other services (and "docker compose up --wait") wait until
+      # PostgreSQL accepts connections.
       test: ["CMD-SHELL", "pg_isready -U a11y -d a11y_audit"]
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # A one-off job: applies any database migrations not yet applied, then exits.
+  # Web and worker only start once it has finished successfully, so they
+  # never run against an out-of-date database.
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    image: a11y-audit-worker
+    command: ["node_modules/.bin/tsx", "packages/db/src/migrate-cli.ts"]
+    environment:
+      <<: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+        # On the server the database is Neon, not this container; there,
+        # `docker compose up` is run with the db service left out.
+        required: false
+    restart: "no"
+
+  worker:
+    image: a11y-audit-worker # built by the migrate service above (same image)
+    environment:
+      <<: *database-url
+      WORKER_PORT: "4000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # A tiny init process as PID 1: passes Docker's stop signal on to Node
+    # (so a scan in progress finishes before shutdown) and cleans up any
+    # leftover Chromium processes.
+    init: true
+    # Restart after a crash or a server reboot, but not after `docker compose stop`.
+    restart: unless-stopped
+    # Chromium is the hungriest part. A hard memory ceiling means a runaway
+    # page kills only this container (then restarted), never the whole server.
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+    # No "ports": the worker is reachable only by the web app, on this
+    # private network.
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: a11y-audit-web
+    environment:
+      <<: *database-url
+      WORKER_URL: http://worker:4000
+      # Public-submission settings: see .env.example for what each one does.
+      # Required here because the image runs with NODE_ENV=production.
+      CLIENT_IP_SOURCE: ${CLIENT_IP_SOURCE:-x-forwarded-for}
+      RATE_LIMIT_SECRET: ${RATE_LIMIT_SECRET:?Set RATE_LIMIT_SECRET in .env (openssl rand -hex 32)}
+      SUBMISSIONS_ENABLED: ${SUBMISSIONS_ENABLED:-false}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      worker:
+        condition: service_started
+    ports:
+      # Only this computer. On the server, CloudFront connects to this port,
+      # and the security group decides who may reach it.
+      - "127.0.0.1:3000:3000"
+    init: true
+    restart: unless-stopped
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
 
 volumes:
   db-data:

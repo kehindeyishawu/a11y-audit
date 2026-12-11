@@ -9,14 +9,14 @@
     "scan": "tsx src/cli/scan-url.ts"
   },
   "dependencies": {
+    "@a11y-audit/db": "*",
     "@axe-core/playwright": "^4.14.1",
     "axe-core": "^4.14.1",
     "playwright": "1.65.2",
-    "@a11y-audit/db": "*"
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
