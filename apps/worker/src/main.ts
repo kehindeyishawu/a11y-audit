@@ -6,8 +6,11 @@
 //   2. when the web app rings the doorbell (POST /wake), straight away
 //   3. every few minutes as a safety net, in case a ring was missed
 // All three call the same drain(), which handles one scan at a time.
+//
+// It also deletes expired data (visitors' results after 30 days) once at
+// start-up and then once a day: see deleteExpiredData in the database package.
 
-import { createDatabase, databaseUrlFromEnv } from "@a11y-audit/db";
+import { createDatabase, databaseUrlFromEnv, deleteExpiredData } from "@a11y-audit/db";
 import type { Browser } from "playwright";
 import { launchBrowser } from "./scanner/browser.ts";
 import { scanOptionsFromEnv } from "./scanner/config.ts";
@@ -18,6 +21,9 @@ import { startWakeServer } from "./worker/wake-server.ts";
 
 const PORT = Number(process.env.WORKER_PORT ?? 4000);
 const SAFETY_NET_INTERVAL_MS = 5 * 60_000;
+// Daily is plenty for a 30-day rule, and keeps database visits rare (Neon's
+// free tier sleeps when idle; every query wakes it).
+const CLEANUP_INTERVAL_MS = 24 * 60 * 60_000;
 
 const scanOptions = scanOptionsFromEnv(); // throws early on unsafe settings
 const database = createDatabase(databaseUrlFromEnv());
@@ -38,8 +44,20 @@ const runner = createQueueRunner({
   log,
 });
 
+async function cleanUp() {
+  try {
+    const deleted = await deleteExpiredData(database.db);
+    log.info("expired data deleted", { ...deleted });
+  } catch (error) {
+    // Not urgent: log it and try again tomorrow; scanning carries on.
+    log.error("clean-up failed", { error: String(error) });
+  }
+}
+
 const server = await startWakeServer(PORT, () => void runner.drain());
 const timer = setInterval(() => void runner.drain(), SAFETY_NET_INTERVAL_MS);
+const cleanupTimer = setInterval(() => void cleanUp(), CLEANUP_INTERVAL_MS);
+void cleanUp();
 log.info("worker ready", { port: PORT, safetyNetMinutes: SAFETY_NET_INTERVAL_MS / 60_000 });
 void runner.drain();
 
@@ -52,6 +70,7 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   log.info("shutting down", { signal });
   clearInterval(timer);
+  clearInterval(cleanupTimer);
   server.close();
   await runner.idle();
   await browser.close();

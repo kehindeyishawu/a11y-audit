@@ -7,6 +7,13 @@ export function formatDateTime(date: Date): string {
   return `${dateTime.format(date)} UTC`;
 }
 
+const dateOnly = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+
+/** e.g. "10 January 2027". */
+export function formatDate(date: Date): string {
+  return dateOnly.format(date);
+}
+
 export const STATUS_LABEL = {
   queued: "Waiting in queue",
   running: "Scanning now",

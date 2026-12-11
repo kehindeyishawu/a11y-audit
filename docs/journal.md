@@ -229,3 +229,16 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Score colours:** three bands (90+ Good, 50-89 Needs work, under 50 Poor) as soft tints with darker text of the same hue and the band's name, so colour is never the only signal. Text contrast checked: at least 5.7:1 in light mode and 8:1 in dark mode.
 - **Checked:** two visitor journeys in the browser (a recent showcased result is shared instantly; a private page gets its own scan with no history link, and its history address is "not found"); "Scan again now" made a fresh scan that stayed out of the public history; axe on every page type in light and dark mode, no violations; keyboard order. Found and fixed: the new back link made the page scroll sideways at 320 px (a long URL can't wrap without `overflow-wrap: anywhere`).
 - **Copy kept honest:** the home page first said showcased pages are "scanned regularly", but nothing schedules rescans yet. Now: "rescanned from time to time". Scheduled rescans could come later.
+
+---
+
+## 2026-12-11: M2.5 part 4, deleting visitors' results after 30 days
+
+- **What is deleted** (`deleteExpiredData`, run by the worker at start-up and then daily): visitors' finished or failed scans older than 30 days, with their issues; pages left with no scans that aren't showcased (even a bare URL says what someone scanned); rate-limit hashes older than a day. That last one was only tidied when someone submitted, so on a quiet day hashes would have outlived their one-day promise.
+- **What is kept:** owner scans (the public history), and anything still waiting or running.
+- **Visitors are told:** a visitor's result page says "This result will be deleted on <date>".
+- **Daily, not more often:** plenty for a 30-day rule, and the database is touched as rarely as possible.
+- **Tests:** old visitor result deleted with its issues and empty page; recent visitor results, owner scans and in-progress scans kept; a page with other scans and a showcased page kept; old hashes deleted.
+- **Checked a guess and corrected it:** I wrote the subquery with full table names expecting the same Drizzle trap as before. Putting `${pages.id}` back still passed: in a DELETE, Drizzle writes `"pages"."id"` in full. The comment now says that, and that spelling names out is just the safe habit.
+- **Noted for M3:** the worker's 5-minute safety-net check queries the database every 5 minutes. Neon's free tier suspends after about 5 minutes idle, so this would keep it awake around the clock and use up compute hours. In production the safety net should run much less often (e.g. every 30-60 minutes); the doorbell handles normal work.
+- **M2.5 complete.** Everything listed under "Public submissions" is built and tested locally.

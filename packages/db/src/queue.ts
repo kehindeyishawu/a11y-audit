@@ -482,3 +482,62 @@ export async function setShowcased(db: Db, rawUrl: string, showcased: boolean): 
 export function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
+
+// ---------------------------------------------------------------------------
+// Housekeeping (the worker runs this once a day)
+// ---------------------------------------------------------------------------
+
+/** Visitors' results are kept this long, then deleted (the result page says when). */
+export const VISITOR_RESULT_RETENTION_DAYS = 30;
+
+export interface CleanupCounts {
+  scans: number;
+  pages: number;
+  submissions: number;
+}
+
+/**
+ * Deletes what is no longer needed, for privacy and to keep the database small:
+ *  - visitors' scans older than the retention period (their issues go with
+ *    them: "on delete cascade"). Owner scans are kept: they are the public
+ *    history. Scans still waiting or running are never touched.
+ *  - pages left with no scans that aren't showcased: even a bare URL says
+ *    what someone once scanned.
+ *  - rate-limit hashes older than a day (also tidied on each submission, but
+ *    a quiet day has no submissions to do it).
+ */
+export async function deleteExpiredData(
+  db: Db,
+  retentionDays = VISITOR_RESULT_RETENTION_DAYS,
+): Promise<CleanupCounts> {
+  return db.transaction(async (tx) => {
+    const oldScans = await tx
+      .delete(scans)
+      .where(
+        and(
+          eq(scans.source, "visitor"),
+          inArray(scans.status, ["done", "failed"]),
+          sql`${scans.queuedAt} < now() - make_interval(days => ${retentionDays})`,
+        ),
+      )
+      .returning({ id: scans.id });
+    const emptyPages = await tx
+      .delete(pages)
+      .where(
+        and(
+          eq(pages.showcased, false),
+          // Table names written out in full. (Here Drizzle would print
+          // ${pages.id} as "pages"."id", which is fine, but in single-table
+          // SELECTs it prints a bare "id": see getPageHistory. Spelling them
+          // out is the safe habit for raw SQL.)
+          sql`NOT EXISTS (SELECT 1 FROM scans WHERE scans.page_id = pages.id)`,
+        ),
+      )
+      .returning({ id: pages.id });
+    const oldHashes = await tx
+      .delete(submissions)
+      .where(sql`${submissions.submittedAt} < now() - interval '1 day'`)
+      .returning({ id: submissions.id });
+    return { scans: oldScans.length, pages: emptyPages.length, submissions: oldHashes.length };
+  });
+}
