@@ -60,6 +60,7 @@ The folders fill in as the milestones are built.
 | `docs/journal.md` | Dated build notes: decisions, problems and fixes |
 | `docs/concepts/` | Short notes on the concepts this project relies on |
 | `.github/workflows/ci.yml` | CI: type-check, migrations-match-schema check and all tests (with PostgreSQL 18 and Chromium) plus both Docker builds, on every pull request and push to `main` |
+| `.github/dependabot.yml` | Weekly grouped update pull requests for npm packages, Docker base images and GitHub Actions (major Node and PostgreSQL versions excluded) |
 | `docker-compose.yml` | The whole app: `db`, `migrate` (one-off job), `worker`, `web`; how they connect is explained at the top of the file |
 | `apps/web/Dockerfile`, `apps/worker/Dockerfile` | How each image is built (build from the repository root); `.dockerignore` keeps secrets and local files out |
 | `.env.example` | Settings the app reads; copy to `.env` |

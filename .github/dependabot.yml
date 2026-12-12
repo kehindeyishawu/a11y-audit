@@ -1,0 +1,69 @@
+# Dependabot: GitHub's robot that opens pull requests to update what this
+# project depends on. Its pull requests go through the same CI as any other
+# change; merge them when green.
+#
+# Security fixes are separate: they come from "Dependabot alerts" and
+# "Dependabot security updates" (Settings > Advanced Security) and arrive
+# as soon as a vulnerability is published, not on this schedule.
+#
+# This file only controls the regular version updates below. Each update is
+# weekly and grouped, so there are at most a few pull requests a week instead
+# of one per package.
+
+version: 2
+updates:
+  # npm packages. One entry for the whole monorepo: the workspaces share the
+  # root package-lock.json.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Small updates (bug fixes, new features without breaking changes) in
+      # one pull request. Major versions can break things, so each gets its
+      # own pull request and a closer look.
+      minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+
+  # Base images in the Dockerfiles (FROM node:24-bookworm-slim).
+  - package-ecosystem: docker
+    directories: [/apps/web, /apps/worker]
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # Stay on Node's long-term-support line (24) until a deliberate move.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+    commit-message:
+      prefix: deps
+
+  # Images in docker-compose.yml (postgres).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # The local PostgreSQL major version must match Neon's (18). A major
+      # change is made by hand, in Neon and here together.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+    commit-message:
+      prefix: deps
+
+  # Actions used by the workflows (actions/checkout@v5...).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
