@@ -29,7 +29,7 @@ services:
   db:
     # Same major version as the Neon project the live app uses, so SQL that
     # works here works there.
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       # Local-only credentials: this database is reachable only from this
       # machine (see "ports") and holds no real data. The live database's
@@ -46,7 +46,9 @@ services:
     volumes:
       # Keeps the data in a named Docker volume, so it survives restarts.
       # Wipe it with: docker compose down -v
-      - db-data:/var/lib/postgresql/data
+      # (From PostgreSQL 18 the image keeps its data in a version-named folder
+      # under /var/lib/postgresql, so the volume is mounted one level up.)
+      - db-data:/var/lib/postgresql
     healthcheck:
       # Lets other services (and "docker compose up --wait") wait until
       # PostgreSQL accepts connections.
