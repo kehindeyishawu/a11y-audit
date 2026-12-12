@@ -1,5 +1,5 @@
 import { AxeBuilder } from "@axe-core/playwright";
-import type { Result as AxeRuleResult } from "axe-core";
+import type { AxeResults, Result as AxeRuleResult } from "axe-core";
 import type { Browser } from "playwright";
 import { startEgressProxy, type EgressLimits } from "./egress-proxy.ts";
 import { calculateScore, classifyRule } from "./score.ts";
@@ -131,7 +131,7 @@ export async function scanUrl(browser: Browser, rawUrl: string, options: ScanOpt
       .catch(() => {}); // a page that navigates away mid-wait: just scan what's there
 
     // 3. Run axe-core.
-    let axe;
+    let axe: AxeResults;
     try {
       axe = await new AxeBuilder({ page }).analyze();
     } catch (error) {
