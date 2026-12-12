@@ -541,3 +541,26 @@ export async function deleteExpiredData(
     return { scans: oldScans.length, pages: emptyPages.length, submissions: oldHashes.length };
   });
 }
+
+/**
+ * Owner command: deletes one scan on request (e.g. a visitor asking for their
+ * result to be removed, as the privacy page offers). Its issues go with it,
+ * and its page too if nothing else uses it and it isn't showcased.
+ * Returns false if there was no such scan.
+ */
+export async function deleteScan(db: Db, scanId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [deleted] = await tx.delete(scans).where(eq(scans.id, scanId)).returning({ pageId: scans.pageId });
+    if (!deleted) return false;
+    await tx
+      .delete(pages)
+      .where(
+        and(
+          eq(pages.id, deleted.pageId),
+          eq(pages.showcased, false),
+          sql`NOT EXISTS (SELECT 1 FROM scans WHERE scans.page_id = pages.id)`,
+        ),
+      );
+    return true;
+  });
+}

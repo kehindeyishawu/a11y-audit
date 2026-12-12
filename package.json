@@ -23,6 +23,7 @@
     "worker": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/main.ts",
     "enqueue": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/cli/enqueue.ts",
     "showcase": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/cli/showcase.ts",
+    "delete-scan": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/cli/delete-scan.ts",
     "scan": "npm run scan --workspace=@a11y-audit/worker --",
     "dev:web": "npm run dev --workspace=@a11y-audit/web",
     "build": "npm run build --workspaces --if-present"

@@ -274,3 +274,13 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Checked in the containers:** a real scan through the form (W3C "news", 66, 1.9 s) with the full production checks (no development proxy); the metadata address `169.254.169.254` refused; `docker compose stop` gave a clean shutdown ("shutting down" then "stopped").
 - **Memory, measured:** web 75 MB, worker 237 MB idle with Chromium running and about 255 MB during a scan, local database 88 MB (Neon in production). About 350-400 MB for the app: a 1 GB server works, 2 GB is comfortable. Input for choosing the instance in M3.
 - **M2 is now complete**, including its last item.
+
+---
+
+## 2026-12-12: Privacy page
+
+- **Why:** the visitor key is a keyed hash of the IP address. Because the site holds the key, GDPR still counts it as personal data (pseudonymised, not anonymous), which is allowed but must be explained to visitors before the app is public.
+- **What `/privacy` says:** who runs the site and how to make contact (a link to the portfolio's contact section, so no email address is published in this repository); what is stored for a scan (the address and results, nothing about the visitor), that results are private behind their link, shared for 10 minutes with anyone submitting the same address, and deleted after 30 days; how the IP address is used (rate limits only), turned into a keyed hash, stored apart from scans and deleted after a day; the legal basis (legitimate interest, Article 6(1)(f)); no cookies, browser storage, analytics or third-party scripts; the hosting (AWS Stockholm, Neon Frankfurt, CloudFront with access logs off); visitors' rights, including asking for a scan to be deleted early.
+- **Kept honest:** each statement on the page is commented with the code it depends on. Checked: no `Set-Cookie` on any page and no browser storage in the code. The hosting statements describe the M3 deployment, so CLAUDE.md's M3 notes now say to keep CloudFront access logs off and update the page if the setup differs.
+- **Promise made keepable:** the page offers to delete a result on request, so there is now an owner command for it, `npm run delete-scan -- <link or id>`, with tests.
+- Linked from every page's footer and next to the form. axe: no violations in light or dark mode.

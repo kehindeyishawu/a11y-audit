@@ -18,7 +18,7 @@ export default async function HomePage() {
       <h1>Accessibility audit</h1>
       <p className="lede">
         Scan a web page for accessibility problems. Your result is private: only people you share its link with can
-        see it.
+        see it. No accounts, no cookies (<a href="/privacy">privacy</a>).
       </p>
 
       <section aria-labelledby="scan-heading" className="card">
