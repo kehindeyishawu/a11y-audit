@@ -1,0 +1,125 @@
+# Continuous integration: checks every change automatically on a fresh
+# GitHub machine, so a mistake is caught in minutes, before it reaches main
+# (and, from M4's second half, before it reaches the server).
+#
+# Two jobs run in parallel, on separate machines:
+#   check   types, migrations in sync with the schema, all tests (with a
+#           real PostgreSQL and a real headless Chromium)
+#   docker  both images still build
+#
+# Results: the "Actions" tab on GitHub, and a tick or cross next to each
+# commit and pull request. To run the same checks locally: npm run typecheck,
+# npm test (with npm run db:up), npm run app:up.
+
+name: CI
+
+on:
+  # Every pull request, whatever branch it targets...
+  pull_request:
+  # ...and every push to main (today changes are pushed to main directly;
+  # this way main is checked either way).
+  push:
+    branches: [main]
+  # Adds a "Run workflow" button in the Actions tab, for a manual rerun.
+  workflow_dispatch:
+
+# If a newer commit arrives on the same branch while a run is in progress,
+# cancel the older run: only the latest code matters, and it saves minutes
+# (private repositories get a limited number of free minutes per month).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege: these jobs only need to read the code. The automatic
+# GITHUB_TOKEN gets no write access to the repository.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Types and tests
+    runs-on: ubuntu-24.04
+    # A hung test shouldn't burn minutes for the default 6 hours.
+    timeout-minutes: 15
+
+    # A helper container next to the job, like the "db" service in
+    # docker-compose.yml: the same PostgreSQL major version as Neon and the
+    # local database. The tests create their own databases inside it.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          # Throwaway credentials: this database exists for one CI run and is
+          # reachable only from this job. They match the tests' default
+          # (TEST_DATABASE_ADMIN_URL in packages/db/src/testing.ts).
+          POSTGRES_USER: a11y
+          POSTGRES_PASSWORD: a11y
+          POSTGRES_DB: a11y_audit
+        ports:
+          - 5432:5432
+        # Wait until PostgreSQL accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U a11y"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          # Same major version as the Docker images (node:24-bookworm-slim).
+          node-version: 24
+          # Reuses downloaded npm packages between runs (keyed on the lockfile).
+          cache: npm
+
+      - name: Install dependencies
+        # `npm ci` installs exactly what package-lock.json says, and fails if
+        # package.json and the lockfile disagree. Never `npm install` in CI.
+        run: npm ci
+
+      - name: Install the headless browser
+        # The scanner tests drive a real Chromium. --with-deps adds the system
+        # libraries it needs; --only-shell is the small headless-only build
+        # (the same one the worker image uses).
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Migrations match the schema
+        # If someone changed packages/db/src/schema.ts but forgot to run
+        # `npm run db:generate`, drizzle-kit writes a new migration here, and
+        # this step fails instead of the deployed database silently lacking
+        # the change.
+        working-directory: packages/db
+        run: |
+          npx drizzle-kit generate
+          if [ -n "$(git status --porcelain drizzle)" ]; then
+            echo "::error::schema.ts has changes with no migration. Run: npm run db:generate, check the SQL, and commit it."
+            git status --porcelain drizzle
+            exit 1
+          fi
+
+      - name: Tests
+        run: npm test
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      # Build only; nothing is pushed anywhere yet. In M4's second half this
+      # job will also push the images to a registry for the server to pull.
+      # (Built from the repository root, as the Dockerfiles expect.)
+      - name: Build the worker image
+        run: docker build -f apps/worker/Dockerfile -t a11y-audit-worker .
+
+      - name: Build the web image
+        run: docker build -f apps/web/Dockerfile -t a11y-audit-web .
