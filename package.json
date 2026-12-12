@@ -27,5 +27,10 @@
     "scan": "npm run scan --workspace=@a11y-audit/worker --",
     "dev:web": "npm run dev --workspace=@a11y-audit/web",
     "build": "npm run build --workspaces --if-present"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    }
   }
 }
