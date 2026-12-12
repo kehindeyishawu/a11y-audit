@@ -44,34 +44,44 @@ export function ScoreHistoryChart({ points, summary }: { points: ChartPoint[]; s
   }, []);
   const PLOT_W = WIDTH - PAD.left - PAD.right;
 
-  // Oldest on the left.
-  const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
-  const times = sorted.map((p) => new Date(p.date).getTime());
-  const minT = Math.min(...times);
-  const maxT = Math.max(...times);
-  const x = (i: number) =>
-    PAD.left + (maxT === minT ? PLOT_W / 2 : ((times[i]! - minT) / (maxT - minT)) * PLOT_W);
+  // Oldest on the left; each point keeps its time as a number for the x axis.
+  const sorted = [...points]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((p) => ({ ...p, time: new Date(p.date).getTime() }));
+  const first = sorted[0];
+  const latest = sorted.at(-1);
+  // The page only renders the chart when there is history, but checking here
+  // lets TypeScript prove first/latest exist below (no "!" needed).
+  if (!first || !latest) return null;
+  const minT = first.time;
+  const maxT = latest.time;
+  const x = (time: number) => PAD.left + (maxT === minT ? PLOT_W / 2 : ((time - minT) / (maxT - minT)) * PLOT_W);
   const y = (score: number) => PAD.top + (1 - score / 100) * PLOT_H;
 
   // Less than a day of history: label the axis with times, not the same date twice.
   const sameDay = maxT - minT < 24 * 60 * 60 * 1000;
   const axisLabel = (iso: string) => (sameDay ? `${shortTime.format(new Date(iso))} UTC` : shortDate.format(new Date(iso)));
 
-  const path = sorted.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.score).toFixed(1)}`).join(" ");
-  const last = sorted.length - 1;
+  const path = sorted.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.time).toFixed(1)},${y(p.score).toFixed(1)}`).join(" ");
+  const hasRange = sorted.length > 1;
 
   function onPointerMove(event: React.PointerEvent<SVGSVGElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const svgX = ((event.clientX - rect.left) / rect.width) * WIDTH;
     let nearest = 0;
-    sorted.forEach((_, i) => {
-      if (Math.abs(x(i) - svgX) < Math.abs(x(nearest) - svgX)) nearest = i;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    sorted.forEach((p, i) => {
+      const distance = Math.abs(x(p.time) - svgX);
+      if (distance < nearestDistance) {
+        nearest = i;
+        nearestDistance = distance;
+      }
     });
     setHovered(nearest);
   }
 
-  const active = hovered === null ? null : sorted[hovered];
-  const tooltipX = hovered === null ? 0 : x(hovered);
+  const active = hovered === null ? undefined : sorted[hovered];
+  const tooltipX = active ? x(active.time) : 0;
   const tooltipTop = active ? (y(active.score) / HEIGHT) * 100 : 0;
   // Keep the tooltip inside the card: centred on the point, or pinned to the
   // nearer edge when the point is close to one.
@@ -96,24 +106,24 @@ export function ScoreHistoryChart({ points, summary }: { points: ChartPoint[]; s
           </g>
         ))}
         {/* First and last dates on the x axis. */}
-        <text x={x(0)} y={HEIGHT - 8} textAnchor={last === 0 ? "middle" : "start"} fontSize={12} fill="var(--text-secondary)">
-          {axisLabel(sorted[0]!.date)}
+        <text x={x(first.time)} y={HEIGHT - 8} textAnchor={hasRange ? "start" : "middle"} fontSize={12} fill="var(--text-secondary)">
+          {axisLabel(first.date)}
         </text>
-        {last > 0 && (
-          <text x={x(last)} y={HEIGHT - 8} textAnchor="end" fontSize={12} fill="var(--text-secondary)">
-            {axisLabel(sorted[last]!.date)}
+        {hasRange && (
+          <text x={x(latest.time)} y={HEIGHT - 8} textAnchor="end" fontSize={12} fill="var(--text-secondary)">
+            {axisLabel(latest.date)}
           </text>
         )}
 
-        {hovered !== null && (
-          <line x1={x(hovered)} x2={x(hovered)} y1={PAD.top} y2={PAD.top + PLOT_H} stroke="var(--text-secondary)" strokeWidth={1} />
+        {active && (
+          <line x1={tooltipX} x2={tooltipX} y1={PAD.top} y2={PAD.top + PLOT_H} stroke="var(--text-secondary)" strokeWidth={1} />
         )}
 
         <path d={path} fill="none" stroke="var(--series-1)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
         {sorted.map((p, i) => (
           <circle
             key={p.scanId}
-            cx={x(i)}
+            cx={x(p.time)}
             cy={y(p.score)}
             r={hovered === i ? 6 : 4}
             fill="var(--series-1)"
@@ -123,8 +133,8 @@ export function ScoreHistoryChart({ points, summary }: { points: ChartPoint[]; s
         ))}
 
         {/* Direct label on the latest point only. */}
-        <text x={x(last) + 10} y={y(sorted[last]!.score)} dy="0.32em" fontSize={13} fontWeight={700} fill="var(--text-primary)">
-          {sorted[last]!.score}
+        <text x={x(latest.time) + 10} y={y(latest.score)} dy="0.32em" fontSize={13} fontWeight={700} fill="var(--text-primary)">
+          {latest.score}
         </text>
       </svg>
 

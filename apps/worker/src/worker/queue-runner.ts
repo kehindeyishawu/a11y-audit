@@ -69,8 +69,10 @@ export function createQueueRunner(options: QueueRunnerOptions): QueueRunner {
       const recovered = await recoverStuckScans(db, { stuckAfterMs, maxAttempts });
       if (recovered.requeued || recovered.failed) log.warn("recovered stuck scans", recovered);
 
-      let job;
-      while ((job = await claim(db))) {
+      // Take jobs one at a time until the queue is empty.
+      for (;;) {
+        const job = await claim(db);
+        if (!job) break;
         await processOne(job);
       }
       // A doorbell ring that arrived mid-drain may mean a job was added after our

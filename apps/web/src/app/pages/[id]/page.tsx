@@ -25,8 +25,12 @@ export default async function PageHistoryPage({ params }: Props) {
   const page = await loadPage((await params).id);
   if (!page) notFound();
 
-  const done = page.scans.filter((s) => s.status === "done" && s.score !== null && s.finishedAt);
-  const points = done.map((s) => ({ scanId: s.id, date: s.finishedAt!.toISOString(), score: s.score! }));
+  // Finished scans with a score. flatMap (instead of filter, then map) lets
+  // TypeScript see that score and finishedAt are set, with no "!" needed.
+  const done = page.scans.flatMap((s) =>
+    s.status === "done" && s.score !== null && s.finishedAt ? [{ ...s, score: s.score, finishedAt: s.finishedAt }] : [],
+  );
+  const points = done.map((s) => ({ scanId: s.id, date: s.finishedAt.toISOString(), score: s.score }));
   const inProgress = page.scans.some((s) => s.status === "queued" || s.status === "running");
 
   const latest = done[0];
@@ -35,7 +39,7 @@ export default async function PageHistoryPage({ params }: Props) {
     latest && oldest
       ? done.length === 1
         ? `One successful scan so far, scoring ${latest.score} out of 100.`
-        : `Score over ${done.length} scans, from ${oldest.score} on ${formatDateTime(oldest.finishedAt!)} to ${latest.score} on ${formatDateTime(latest.finishedAt!)}. Full data in the table below.`
+        : `Score over ${done.length} scans, from ${oldest.score} on ${formatDateTime(oldest.finishedAt)} to ${latest.score} on ${formatDateTime(latest.finishedAt)}. Full data in the table below.`
       : "";
 
   return (

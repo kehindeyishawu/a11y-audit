@@ -84,11 +84,15 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* !important is deliberate: this must beat every other rule, so motion is
+     really off for people who ask their system for less of it. */
+  /* biome-ignore-start lint/complexity/noImportantStyles: reduced motion must override everything */
   * {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
   }
+  /* biome-ignore-end lint/complexity/noImportantStyles: reduced motion must override everything */
 }
 
 /* Hidden until focused: lets keyboard users jump past the header. */
@@ -448,6 +452,7 @@ th.num {
    don't understand that syntax use the first line. */
 .breadcrumbs li + li::before {
   content: "/";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: fallback for browsers without alt-text syntax (see above) */
   content: "/" / "";
   margin-right: 0.25rem;
   color: var(--text-secondary);

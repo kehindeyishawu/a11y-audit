@@ -28,11 +28,11 @@ export function Breadcrumbs({ trail }: { trail: Crumb[] }) {
         <ol className="breadcrumbs">
           {trail.map((crumb, index) =>
             crumb.href && index < trail.length - 1 ? (
-              <li key={index}>
+              <li key={crumb.label}>
                 <a href={crumb.href}>{crumb.label}</a>
               </li>
             ) : (
-              <li key={index} aria-current="page">
+              <li key={crumb.label} aria-current="page">
                 {crumb.label}
               </li>
             ),
