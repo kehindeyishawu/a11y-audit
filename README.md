@@ -73,7 +73,7 @@ Needs Node.js 22 or newer and Docker (for the local PostgreSQL).
 npm install                        # install everything (all apps share one install)
 npx playwright install chromium    # download the browser Playwright uses (once)
 cp .env.example .env               # local settings; points at the Docker database
-npm run db:up                      # start PostgreSQL 17 in Docker (waits until it's ready)
+npm run db:up                      # start PostgreSQL 18 in Docker (waits until it's ready)
 npm run db:migrate                 # create or update the tables
 npm test                           # run all tests (needs the database running)
 npm run typecheck                  # check types without building

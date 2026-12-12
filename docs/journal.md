@@ -287,9 +287,19 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 
 ---
 
-## 2026-12-12: Neon project created; the development sandbox can't reach it
+## 2026-12-12: Neon project created; the development sandbox can't reach it (corrected below: it can)
 
 - **Neon:** project created in Frankfurt (`aws-eu-central-1`). The default database is `neondb` (only the connection string names it, so no change needed). The newer Connect dialog has no pooling switch: it gives the **pooled** address, and the **direct** one is the same host without `-pooler`. Neon's agent setup (an account-wide tool login) was skipped: the app needs one connection string, not access to the whole account.
 - **Problem:** this development machine runs in a sandbox whose network goes through a web proxy. The proxy carries HTTP and HTTPS only. PostgreSQL uses its own protocol on port 5432, so after the host was allowed, the TCP connection opened but the proxy dropped the PostgreSQL handshake ("server closed the connection unexpectedly"; with PostgreSQL 17's direct TLS negotiation, "SSL SYSCALL error: EOF"). Tested from Node and from `psql` in a container: same result.
 - **Decision:** don't work around it (Neon's HTTP driver would mean a second database driver just for development). Migrations reach Neon from places with normal networking: the server's `migrate` container in M3, and the pipeline in M4. The connection string stays in the local `.env` as `NEON_DATABASE_URL`, never in git or chat.
 - **Noted for M3:** `pg` warns that `sslmode=require` will mean weaker checking in its next major version; use `sslmode=verify-full` in the production string to keep full certificate checks.
+
+---
+
+## 2026-12-12: Neon connected after all; PostgreSQL 18 everywhere
+
+- **Correction to the entry above:** the sandbox *can* reach Neon. Allowing the host for HTTPS (443) wasn't enough; allowing it for TCP port 5432 too was. Lesson: firewall rules are per host **and port**, and a database isn't web traffic.
+- **Direct, not pooled:** the app uses Neon's direct address (no `-pooler`). The pooler (PgBouncer) exists for serverless apps that open hundreds of short connections; ours are two long-running services with about 10-15 connections in total, and the pooler's one-transaction-per-connection mode would rule out some PostgreSQL features. Switching later is a one-word change in the connection string.
+- **`sslmode=verify-full`** in the string: encrypt *and* check that the certificate belongs to this Neon host. Neon's default `require` is treated as strict by today's `pg`, but will mean "encrypt without checking who" in its next major version.
+- **Version surprise:** the Neon project runs PostgreSQL **18.7**; the local database was 17. Neon's default had changed, and the version is easy to miss when creating a project. Rather than recreate the Neon project on the older version, local moved to `postgres:18-alpine` (the local database was wiped and recreated; 17's data files don't open in 18; the image also now keeps data under `/var/lib/postgresql`). All 138 tests pass on 18.
+- **Checked against Neon:** the 4 migrations applied (tables `issues`, `pages`, `scans`, `submissions`); then the Docker app pointed at Neon ran a real scan through the form (W3C "news", 66, stored and shown). The test scan was then deleted from Neon with `npm run delete-scan`. First connection after Neon's compute slept: about 1-3 s; after that, normal.
