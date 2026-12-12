@@ -311,3 +311,11 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **What:** `.github/workflows/ci.yml`, on every pull request and push to `main`. Job 1: PostgreSQL 18 service container, Node 24, `npm ci`, headless Chromium, type-check, a migrations-match-schema check, all tests. Job 2: both Docker images build. Least-privilege token (`contents: read`), time limits, older runs cancelled when a newer commit arrives.
 - **Migrations check:** `drizzle-kit generate` in CI must produce no new file. If `schema.ts` changed without a generated migration, CI fails, instead of the deployed database quietly missing the change.
 - **Not done, and why:** branch protection (blocking merges when CI fails) is free on GitHub only for public repositories; this one is private while being built, so it is switched on when it goes public. Lint: the repository has no linter yet; it is the next small addition, then a CI step.
+
+---
+
+## 2026-12-12: Repository public; `main` protected
+
+- **Before going public:** scanned all commits (including deleted files) for secrets and private details. None found: no `.env`, keys, connection strings or screenshots were ever committed. The only AWS account number in the docs is AWS's documentation placeholder.
+- **Commit authors fixed:** commits made from the development sandbox carried a placeholder address, so GitHub showed them unlinked to any account. The history was rewritten once (before publishing, while no one else had a copy) to use the owner's GitHub noreply address, which links the commits without exposing a personal email. Checked that every branch's files were identical before and after, then force-pushed with `--force-with-lease`.
+- **Branch protection:** free on GitHub only for public repositories (the API refused it while private: "Upgrade to GitHub Pro or make this repository public"). Now a ruleset on `main`: pull request required (0 approvals: one maintainer can't approve their own), both CI jobs must pass on a branch up to date with `main`, no deletions, no force pushes, no bypass list. Why it matters: CI alone only reports, after the code is already on `main`; once `main` deploys automatically (M4), only a gate stops a broken change reaching the live site.
