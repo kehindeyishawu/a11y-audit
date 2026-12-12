@@ -303,3 +303,11 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **`sslmode=verify-full`** in the string: encrypt *and* check that the certificate belongs to this Neon host. Neon's default `require` is treated as strict by today's `pg`, but will mean "encrypt without checking who" in its next major version.
 - **Version surprise:** the Neon project runs PostgreSQL **18.7**; the local database was 17. Neon's default had changed, and the version is easy to miss when creating a project. Rather than recreate the Neon project on the older version, local moved to `postgres:18-alpine` (the local database was wiped and recreated; 17's data files don't open in 18; the image also now keeps data under `/var/lib/postgresql`). All 138 tests pass on 18.
 - **Checked against Neon:** the 4 migrations applied (tables `issues`, `pages`, `scans`, `submissions`); then the Docker app pointed at Neon ran a real scan through the form (W3C "news", 66, stored and shown). The test scan was then deleted from Neon with `npm run delete-scan`. First connection after Neon's compute slept: about 1-3 s; after that, normal.
+
+---
+
+## 2026-12-12: CI (first half of M4)
+
+- **What:** `.github/workflows/ci.yml`, on every pull request and push to `main`. Job 1: PostgreSQL 18 service container, Node 24, `npm ci`, headless Chromium, type-check, a migrations-match-schema check, all tests. Job 2: both Docker images build. Least-privilege token (`contents: read`), time limits, older runs cancelled when a newer commit arrives.
+- **Migrations check:** `drizzle-kit generate` in CI must produce no new file. If `schema.ts` changed without a generated migration, CI fails, instead of the deployed database quietly missing the change.
+- **Not done, and why:** branch protection (blocking merges when CI fails) is free on GitHub only for public repositories; this one is private while being built, so it is switched on when it goes public. Lint: the repository has no linter yet; it is the next small addition, then a CI step.
