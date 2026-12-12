@@ -59,7 +59,8 @@ The folders fill in as the milestones are built.
 | `apps/web/test/` | Tests for reading and hashing visitor addresses and the submission settings |
 | `docs/journal.md` | Dated build notes: decisions, problems and fixes |
 | `docs/concepts/` | Short notes on the concepts this project relies on |
-| `.github/workflows/ci.yml` | CI: type-check, lint, migrations-match-schema check and all tests (with PostgreSQL 18 and Chromium) plus both Docker builds, on every pull request and push to `main` |
+| `.github/workflows/ci.yml` | CI: type-check, lint, migrations-match-schema check and all tests (with PostgreSQL 18 and Chromium), plus a smoke test of the whole app started with Docker Compose, on every pull request and push to `main` |
+| `e2e/smoke-test.ts` | Smoke test of the running app, from outside like a visitor (its own small workspace, `e2e/`) |
 | `biome.jsonc` | Linter settings (Biome), with comments; deliberate exceptions are marked in the code with `biome-ignore` and a reason |
 | `.github/dependabot.yml` | Weekly grouped update pull requests for npm packages, Docker base images and GitHub Actions (major Node and PostgreSQL versions excluded) |
 | `docker-compose.yml` | The whole app: `db`, `migrate` (one-off job), `worker`, `web`; how they connect is explained at the top of the file |
@@ -99,6 +100,7 @@ npm run dev:web     # terminal 2: the dashboard at http://localhost:3000
 npm run app:up      # builds the images, runs migrations, starts db, worker and web
                     # the dashboard is at http://localhost:3000
 docker compose logs -f worker   # follow the worker's log
+npm run smoke       # smoke test: pages load, a submission goes through, axe on every page
 npm run app:down    # stop everything (the data is kept)
 ```
 
