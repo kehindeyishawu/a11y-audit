@@ -52,6 +52,9 @@ export function IssueList({ issues, idPrefix, emptyText }: { issues: IssueRow[];
                 {issue.elementCount > issue.examples.length ? ` (first ${issue.examples.length} of ${issue.elementCount})` : ""}
               </summary>
               {issue.examples.map((example, index) => (
+                // Index as key is safe here: the examples are a fixed list
+                // that never reorders, and selectors aren't guaranteed unique.
+                // biome-ignore lint/suspicious/noArrayIndexKey: static list, never reordered
                 <div key={index}>
                   <p className="issue-meta" style={{ margin: "0.5rem 0 0.25rem" }}>
                     Selector: <code>{example.selector}</code>

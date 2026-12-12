@@ -59,7 +59,8 @@ The folders fill in as the milestones are built.
 | `apps/web/test/` | Tests for reading and hashing visitor addresses and the submission settings |
 | `docs/journal.md` | Dated build notes: decisions, problems and fixes |
 | `docs/concepts/` | Short notes on the concepts this project relies on |
-| `.github/workflows/ci.yml` | CI: type-check, migrations-match-schema check and all tests (with PostgreSQL 18 and Chromium) plus both Docker builds, on every pull request and push to `main` |
+| `.github/workflows/ci.yml` | CI: type-check, lint, migrations-match-schema check and all tests (with PostgreSQL 18 and Chromium) plus both Docker builds, on every pull request and push to `main` |
+| `biome.jsonc` | Linter settings (Biome), with comments; deliberate exceptions are marked in the code with `biome-ignore` and a reason |
 | `.github/dependabot.yml` | Weekly grouped update pull requests for npm packages, Docker base images and GitHub Actions (major Node and PostgreSQL versions excluded) |
 | `docker-compose.yml` | The whole app: `db`, `migrate` (one-off job), `worker`, `web`; how they connect is explained at the top of the file |
 | `apps/web/Dockerfile`, `apps/worker/Dockerfile` | How each image is built (build from the repository root); `.dockerignore` keeps secrets and local files out |
@@ -79,6 +80,7 @@ npm run db:up                      # start PostgreSQL 18 in Docker (waits until 
 npm run db:migrate                 # create or update the tables
 npm test                           # run all tests (needs the database running)
 npm run typecheck                  # check types without building
+npm run lint                       # Biome: likely bugs and confusing patterns (CI runs it too)
 ```
 
 Run the app, in two terminals:
