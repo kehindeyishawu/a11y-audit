@@ -284,3 +284,12 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Kept honest:** each statement on the page is commented with the code it depends on. Checked: no `Set-Cookie` on any page and no browser storage in the code. The hosting statements describe the M3 deployment, so CLAUDE.md's M3 notes now say to keep CloudFront access logs off and update the page if the setup differs.
 - **Promise made keepable:** the page offers to delete a result on request, so there is now an owner command for it, `npm run delete-scan -- <link or id>`, with tests.
 - Linked from every page's footer and next to the form. axe: no violations in light or dark mode.
+
+---
+
+## 2026-12-12: Neon project created; the development sandbox can't reach it
+
+- **Neon:** project created in Frankfurt (`aws-eu-central-1`). The default database is `neondb` (only the connection string names it, so no change needed). The newer Connect dialog has no pooling switch: it gives the **pooled** address, and the **direct** one is the same host without `-pooler`. Neon's agent setup (an account-wide tool login) was skipped: the app needs one connection string, not access to the whole account.
+- **Problem:** this development machine runs in a sandbox whose network goes through a web proxy. The proxy carries HTTP and HTTPS only. PostgreSQL uses its own protocol on port 5432, so after the host was allowed, the TCP connection opened but the proxy dropped the PostgreSQL handshake ("server closed the connection unexpectedly"; with PostgreSQL 17's direct TLS negotiation, "SSL SYSCALL error: EOF"). Tested from Node and from `psql` in a container: same result.
+- **Decision:** don't work around it (Neon's HTTP driver would mean a second database driver just for development). Migrations reach Neon from places with normal networking: the server's `migrate` container in M3, and the pipeline in M4. The connection string stays in the local `.env` as `NEON_DATABASE_URL`, never in git or chat.
+- **Noted for M3:** `pg` warns that `sslmode=require` will mean weaker checking in its next major version; use `sslmode=verify-full` in the production string to keep full certificate checks.
