@@ -26,6 +26,12 @@ updates:
       # own pull request and a closer look.
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Node's type descriptions must match the Node version that runs the
+      # code (24, in the images and CI). Types for a newer Node would let
+      # code use functions that don't exist on 24. Move with Node itself.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: deps
 
