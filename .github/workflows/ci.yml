@@ -66,10 +66,10 @@ jobs:
 
     steps:
       - name: Check out the code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           # Same major version as the Docker images (node:24-bookworm-slim).
           node-version: 24
@@ -113,7 +113,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out the code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # Build only; nothing is pushed anywhere yet. In M4's second half this
       # job will also push the images to a registry for the server to pull.
