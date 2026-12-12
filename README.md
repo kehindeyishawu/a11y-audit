@@ -43,7 +43,7 @@ The folders fill in as the milestones are built.
 
 | Path | What it will hold |
 |---|---|
-| `apps/web/src/app/` | Next.js pages: `/` (submit + showcased pages), `/scans/[id]` (live status and results, private behind its link), `/pages/[id]` (score history, showcased pages only); `actions.ts` (the submit form's server code) |
+| `apps/web/src/app/` | Next.js pages: `/` (submit + showcased pages), `/privacy` (privacy notice: keep it true when anything it describes changes), `/scans/[id]` (live status and results, private behind its link), `/pages/[id]` (score history, showcased pages only); `actions.ts` (the submit form's server code) |
 | `apps/web/src/components/` | `SubmitForm`, `RescanButton` ("Scan again now"), `StatusPoller` (refreshes while a scan runs), `IssueList`, `ScoreBadge` (score with its colour band), `Breadcrumbs` (back link and trail), `ScoreHistoryChart` |
 | `apps/web/src/lib/` | Database connection, worker doorbell, display helpers, `visitor.ts` (which IP a request came from, hashed for the rate limits), `submissions.ts` (limit settings and on/off switch) |
 | `apps/worker/` | The scanner worker: claims jobs, runs Playwright and axe-core, stores results |
@@ -111,6 +111,7 @@ npm run showcase -- add https://example.com/      # show it and queue a scan
 npm run showcase -- remove https://example.com/   # hide it again (scans are kept)
 npm run showcase -- list
 npm run enqueue -- https://example.com/           # rescan it; adds a point to its history
+npm run delete-scan -- <scan link or id>          # delete one result on request (privacy page offers this)
 ```
 
 Visitors who submit a page that finished scanning in the last 10 minutes get that result instead of a new scan ("Scan again now" forces a new one). Visitors' results are deleted after 30 days (the result page shows the date); the worker checks once at start-up and then daily, and logs what it deleted (`"expired data deleted"`). Owner scans are kept.

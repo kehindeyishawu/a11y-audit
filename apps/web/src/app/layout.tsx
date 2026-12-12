@@ -25,6 +25,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             Automated checks (axe-core) find only part of the accessibility problems on a page. A high score is a good
             sign, not proof that a page is accessible.
           </p>
+          <p>
+            <a href="/privacy">Privacy</a>
+          </p>
         </footer>
       </body>
     </html>

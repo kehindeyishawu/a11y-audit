@@ -9,6 +9,7 @@ import {
   getScan,
   isUuid,
   deleteExpiredData,
+  deleteScan,
   issues,
   listShowcasedPages,
   submissions,
@@ -342,5 +343,24 @@ describe("deleteExpiredData", () => {
       { visitorKey: "new" },
     ]);
     expect(await deleteExpiredData(t.db)).toMatchObject({ submissions: 1 });
+  });
+});
+
+describe("deleteScan", () => {
+  it("deletes one scan on request, with its issues and its page if nothing else uses it", async () => {
+    const id = await finishedScan("https://private.example/", "visitor");
+    expect(await deleteScan(t.db, id)).toBe(true);
+    expect(await getScan(t.db, id)).toBeNull();
+    const [left] = await t.db.select({ count: sql<number>`count(*)::int` }).from(issues);
+    expect(left?.count).toBe(0);
+    expect(await listShowcasedPages(t.db)).toEqual([]);
+  });
+
+  it("keeps a showcased page, and says when there was nothing to delete", async () => {
+    const { pageId } = await setShowcased(t.db, "https://show.example/", true);
+    const id = await finishedScan("https://show.example/", "owner");
+    await deleteScan(t.db, id);
+    expect(await getPageHistory(t.db, pageId)).not.toBeNull();
+    expect(await deleteScan(t.db, id)).toBe(false);
   });
 });
