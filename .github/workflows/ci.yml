@@ -5,11 +5,12 @@
 # Two jobs run in parallel, on separate machines:
 #   check   types, lint, migrations in sync with the schema, all tests (with a
 #           real PostgreSQL and a real headless Chromium)
-#   docker  both images still build
+#   smoke   builds both images, starts the whole app with Docker Compose, and
+#           checks it from outside like a visitor (pages, a submission, axe)
 #
 # Results: the "Actions" tab on GitHub, and a tick or cross next to each
 # commit and pull request. To run the same checks locally: npm run typecheck,
-# npm test (with npm run db:up), npm run app:up.
+# npm run lint, npm test (with npm run db:up), npm run app:up then npm run smoke.
 
 name: CI
 
@@ -112,19 +113,50 @@ jobs:
       - name: Tests
         run: npm test
 
-  docker:
-    name: Docker images build
+  smoke:
+    name: Docker smoke test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Settings the Compose file needs (see .env.example). Throwaway values for
+    # this one run: the secret only scrambles test visitors' addresses.
+    env:
+      RATE_LIMIT_SECRET: ci-only-secret-for-hashing-test-visitors-0123456789
+      SUBMISSIONS_ENABLED: "true"
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
 
-      # Build only; nothing is pushed anywhere yet. In M4's second half this
-      # job will also push the images to a registry for the server to pull.
-      # (Built from the repository root, as the Dockerfiles expect.)
-      - name: Build the worker image
-        run: docker build -f apps/worker/Dockerfile -t a11y-audit-worker .
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
 
-      - name: Build the web image
-        run: docker build -f apps/web/Dockerfile -t a11y-audit-web .
+      # The smoke test itself runs here on the runner (not in a container),
+      # with its own headless browser, like a visitor from outside.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the headless browser
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Build and start the app
+        # Builds both images (so this also checks the Dockerfiles), starts
+        # db, migrate, worker and web, and waits until every health check
+        # says healthy. A container that can't start fails the job here.
+        run: docker compose up -d --build --wait
+
+      - name: Smoke test
+        # Pages load (HTTP 200), a submission goes all the way through the
+        # worker, privacy headers are set, and axe finds no violations on any
+        # page. See e2e/smoke-test.ts.
+        run: npm run smoke
+
+      - name: Show container logs
+        # Only when something failed: the logs usually say why.
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the app
+        if: always()
+        run: docker compose down -v

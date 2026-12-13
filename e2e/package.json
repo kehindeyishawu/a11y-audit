@@ -1,0 +1,20 @@
+{
+  "name": "@a11y-audit/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "tsx smoke-test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@a11y-audit/db": "*",
+    "@axe-core/playwright": "^4.14.1",
+    "drizzle-orm": "^0.45.4",
+    "playwright": "1.65.2",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}
