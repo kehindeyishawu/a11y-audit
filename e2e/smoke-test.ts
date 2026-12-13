@@ -4,7 +4,9 @@
 // does: a real headless browser on http://localhost:3000 (the published
 // port). It checks that the main pages load, that a submission travels the
 // whole chain (form -> queue -> worker -> result page), and runs axe on
-// every page: the dashboard of an accessibility scanner must itself pass.
+// every page, in light AND dark mode (the site follows the visitor's system
+// setting, and each mode has its own colours): the dashboard of an
+// accessibility scanner must itself pass.
 //
 // Run it locally against `npm run app:up` (with SUBMISSIONS_ENABLED=true):
 //   npm run smoke
@@ -18,7 +20,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { completeScan, createDatabase, scans, setShowcased } from "@a11y-audit/db";
 import { eq } from "drizzle-orm";
-import { chromium, type Page } from "playwright";
+import { type Browser, chromium, type Page } from "playwright";
 
 const BASE_URL = process.env.SMOKE_BASE_URL ?? "http://localhost:3000";
 // The Compose database, published on this machine for development tools.
@@ -39,6 +41,33 @@ async function checkAccessibility(page: Page, label: string): Promise<void> {
   for (const v of violations) console.log(`        ${v.impact}: ${v.id} (${v.nodes.length}x) ${v.help}`);
 }
 
+// Two example findings for the seeded result page, so its "Problems found"
+// and "Suggestions" lists (the busiest part of the site) have content.
+const SEED_ISSUES = [
+  {
+    ruleId: "image-alt",
+    kind: "wcag" as const,
+    impact: "serious" as const,
+    help: "Images must have alternative text",
+    description: "Ensure <img> elements have alternative text",
+    helpUrl: "https://dequeuniversity.com/rules/axe/4.14/image-alt",
+    tags: ["wcag2a", "wcag111"],
+    elementCount: 2,
+    examples: [{ selector: "img.hero", html: '<img class="hero" src="hero.jpg">' }],
+  },
+  {
+    ruleId: "region",
+    kind: "best-practice" as const,
+    impact: "moderate" as const,
+    help: "All page content should be contained by landmarks",
+    description: "Ensure all page content is contained by landmarks",
+    helpUrl: "https://dequeuniversity.com/rules/axe/4.14/region",
+    tags: ["best-practice"],
+    elementCount: 1,
+    examples: [{ selector: "div.banner", html: '<div class="banner">Sale</div>' }],
+  },
+];
+
 /** Opens a path, checks it answers 200, then runs axe on it. */
 async function visit(page: Page, path: string, label: string): Promise<void> {
   const response = await page.goto(`${BASE_URL}${path}`);
@@ -52,12 +81,13 @@ async function visit(page: Page, path: string, label: string): Promise<void> {
  * app's own queue functions; the scans are created as "running" (never
  * "queued"), so the live worker can't pick them up.
  */
-async function seedShowcasedPage(): Promise<string> {
+async function seedShowcasedPage(): Promise<{ pageId: string; latestScanId: string }> {
   const { db, close } = createDatabase(DATABASE_URL, { maxConnections: 1 });
   try {
     const { pageId } = await setShowcased(db, SHOWCASE_URL, true);
     // Start from exactly two scans, even if an earlier run left some behind.
     await db.delete(scans).where(eq(scans.pageId, pageId));
+    let latestScanId = "";
     for (const [score, daysAgo] of [[72, 2], [91, 0]] as const) {
       const [scan] = await db.insert(scans).values({ pageId, source: "owner", status: "running" }).returning({ id: scans.id });
       if (!scan) throw new Error("Could not create a seed scan");
@@ -70,46 +100,68 @@ async function seedShowcasedPage(): Promise<string> {
         passedRuleCount: 20,
         needsReviewRuleCount: 0,
         axeVersion: "seed",
-        issues: [],
+        // The latest scan gets example findings (see SEED_ISSUES).
+        issues: daysAgo === 0 ? SEED_ISSUES : [],
       });
       await db.update(scans).set({ finishedAt: new Date(Date.now() - daysAgo * 86_400_000) }).where(eq(scans.id, scan.id));
+      latestScanId = scan.id;
     }
-    return pageId;
+    return { pageId, latestScanId };
   } finally {
     await close();
   }
 }
 
+/** Opens a fresh page in light or dark mode (like a visitor's system setting). */
+async function openPage(browser: Browser, colorScheme: "light" | "dark"): Promise<Page> {
+  // axe needs the page to belong to a context (a separate browser profile).
+  const context = await browser.newContext({ colorScheme });
+  return context.newPage();
+}
+
+/** A submission, end to end: form -> queue -> worker -> result page. Returns its address. */
+async function submitBlockedAddress(page: Page): Promise<string> {
+  await page.goto(`${BASE_URL}/`);
+  await page.getByLabel("Page address").fill(BLOCKED_URL);
+  await page.getByRole("button", { name: "Scan page" }).click();
+  await page.waitForURL(/\/scans\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  // The result page refreshes itself until the worker has finished.
+  await page.getByText("Status: Failed").waitFor({ timeout: 30_000 });
+  check(await page.getByText(/private or internal network/).count() > 0, "submission: blocked address refused (SSRF guard)");
+
+  // Private results must not be indexed or leak their link (next.config.ts).
+  const headers = (await page.request.get(page.url())).headers();
+  check(headers["x-robots-tag"]?.includes("noindex") === true, "submission: X-Robots-Tag noindex");
+  check(headers["referrer-policy"] === "no-referrer", "submission: Referrer-Policy no-referrer");
+  return new URL(page.url()).pathname;
+}
+
 async function main(): Promise<void> {
-  const pageId = await seedShowcasedPage();
+  const { pageId, latestScanId } = await seedShowcasedPage();
   const browser = await chromium.launch();
   try {
-    // axe needs the page to belong to a context (a separate browser profile).
-    const context = await browser.newContext();
-    const page = await context.newPage();
+    // Submit once (in light mode); the result page it creates is then
+    // checked in both modes with the others.
+    const failedResultPath = await submitBlockedAddress(await openPage(browser, "light"));
 
-    await visit(page, "/", "home");
-    check(await page.getByRole("link", { name: /smoke-test\.example/ }).count() > 0, "home: lists the showcased page");
+    for (const mode of ["light", "dark"] as const) {
+      const page = await openPage(browser, mode);
 
-    await visit(page, "/privacy", "privacy");
+      await visit(page, "/", `${mode} home`);
+      check(await page.getByRole("link", { name: /smoke-test\.example/ }).count() > 0, `${mode} home: lists the showcased page`);
 
-    await visit(page, `/pages/${pageId}`, "history");
-    check(await page.locator(".chart svg circle").count() === 2, "history: chart shows both scans");
+      await visit(page, "/privacy", `${mode} privacy`);
 
-    // A submission, end to end: form -> queue -> worker -> result page.
-    await page.goto(`${BASE_URL}/`);
-    await page.getByLabel("Page address").fill(BLOCKED_URL);
-    await page.getByRole("button", { name: "Scan page" }).click();
-    await page.waitForURL(/\/scans\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-    // The result page refreshes itself until the worker has finished.
-    await page.getByText("Status: Failed").waitFor({ timeout: 30_000 });
-    check(await page.getByText(/private or internal network/).count() > 0, "result: blocked address refused (SSRF guard)");
-    await checkAccessibility(page, "result");
+      await visit(page, `/pages/${pageId}`, `${mode} history`);
+      check(await page.locator(".chart svg circle").count() === 2, `${mode} history: chart shows both scans`);
 
-    // Private results must not be indexed or leak their link (next.config.ts).
-    const headers = (await page.request.get(page.url())).headers();
-    check(headers["x-robots-tag"]?.includes("noindex") === true, "result: X-Robots-Tag noindex");
-    check(headers["referrer-policy"] === "no-referrer", "result: Referrer-Policy no-referrer");
+      // The full result page: score badge, problems and suggestions lists.
+      await visit(page, `/scans/${latestScanId}`, `${mode} finished result`);
+      check(await page.getByText("Images must have alternative text").count() > 0, `${mode} finished result: lists the problem`);
+      check(await page.getByText("All page content should be contained by landmarks").count() > 0, `${mode} finished result: lists the suggestion`);
+
+      await visit(page, failedResultPath, `${mode} failed result`);
+    }
   } finally {
     await browser.close();
   }
