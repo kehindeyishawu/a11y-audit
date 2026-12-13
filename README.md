@@ -2,19 +2,47 @@
 
 Submit a website's address, and a background worker scans it for accessibility problems with [axe-core](https://github.com/dequelabs/axe-core) in a real headless browser. Results are stored in PostgreSQL, and a dashboard shows each site's issues, grouped by how severely they affect users, and how its score changes over time.
 
-**Status: in progress.** The app works end to end locally (milestone M2): submit a URL in the dashboard, the worker scans it, and the results and score history appear. Next: the protections that make it safe for the public (M2.5), then deployment. See [Milestones](#milestones).
+**Status: in progress.** The app is complete and safe for the public, running locally with Docker Compose (milestones M2 and M2.5), with CI on every pull request (the first half of M4). Next: deployment to AWS (M3). See [Milestones](#milestones).
 
-## How it will work
+![The result page for a scan: a score of 59 out of 100 marked "Needs work", failed WCAG rules counted by impact (2 critical, 3 serious), and the first problem found: images must have alternative text, 33 elements.](docs/screenshots/result.png)
 
-```
-                    ┌──────────────────────── AWS ────────────────────────┐
- Browser ──HTTPS──▶ │ CloudFront ──▶ EC2 server (Docker)                  │
-                    │                 ├─ web     Next.js dashboard + API  │
-                    │                 └─ worker  Playwright + axe-core ───┼──▶ websites being scanned
-                    └───────────────────────┬─────────────────────────────┘
-                                            │
-                                 Neon (managed PostgreSQL)
-                                 sites, scans, issues, job queue
+<details>
+<summary>More screenshots: home page, score history, dark mode, phone</summary>
+
+![Home page: the address form, and a list of tracked pages with their latest scores (59 "Needs work", and three at 100 "Good").](docs/screenshots/home.png)
+
+![History page: a line chart of one page's score over two scans (59 both times), and a table of every scan with its score and counts by impact.](docs/screenshots/history.png)
+
+![The same result page in dark mode.](docs/screenshots/result-dark.png)
+
+![The result page on a phone-sized screen: breadcrumbs, title and the score card stacked in one column.](docs/screenshots/result-mobile.png)
+
+</details>
+
+## How it works
+
+The deployment below is the plan for M3; locally, the same two containers run with Docker Compose, plus a PostgreSQL container in place of Neon.
+
+```mermaid
+flowchart LR
+  visitor([Visitor's browser])
+  sites([Websites being scanned])
+
+  subgraph aws ["AWS, Stockholm (planned, M3)"]
+    cf["CloudFront<br/>HTTPS"]
+    subgraph ec2 ["EC2 server, Docker Compose"]
+      web["web<br/>Next.js dashboard"]
+      worker["worker<br/>Playwright + axe-core"]
+    end
+  end
+
+  neon[("Neon PostgreSQL, Frankfurt<br/>pages, scans, issues, queue")]
+
+  visitor -- HTTPS --> cf --> web
+  web -- "save scan, read results" --> neon
+  web -- "POST /wake" --> worker
+  worker -- "claim scan, save results" --> neon
+  worker -- "only through the SSRF guard" --> sites
 ```
 
 1. A URL is submitted on the dashboard. The web app saves a **job** in the database and replies straight away (a scan can take 5–30 seconds, too long to keep a page waiting).
@@ -126,12 +154,24 @@ After changing `packages/db/src/schema.ts`, run `npm run db:generate` to write a
 
 ### How a scan travels through the system
 
-```
-enqueue (dashboard in M2c)        PostgreSQL                         worker service
-  insert scan "queued" ─────────▶  scans table  ◀── claim oldest ──  drain():
-  POST worker:4000/wake ─────────────────────────────────────────▶    1. recover stuck scans
-                                                                      2. claim → scan → save, until empty
-                                   status "done" + issues  ◀────────  3. look again if rung while busy
+```mermaid
+sequenceDiagram
+  actor V as Visitor
+  participant W as web (Next.js)
+  participant D as PostgreSQL
+  participant K as worker
+  participant S as Scanned site
+
+  V->>W: submit an address
+  W->>D: check limits, save scan "queued"
+  W->>K: POST /wake (the doorbell)
+  W-->>V: result page (refreshes itself while waiting)
+  K->>D: claim the oldest queued scan ("running")
+  K->>S: load the page in headless Chromium, run axe-core
+  K->>D: save score and issues ("done"), or the reason ("failed")
+  V->>W: result page refreshes
+  W->>D: read the scan
+  W-->>V: score, problems and suggestions
 ```
 
 The worker checks the queue at start-up, whenever it's woken (`POST /wake`), and every 5 minutes as a safety net. It runs one scan at a time. Scans left "running" by a crash go back in the queue after 5 minutes, and are marked failed after 3 attempts.
@@ -182,9 +222,13 @@ It also limits how much one scan can use, so a single page can't tie up the work
   - [x] Private result links, showcase list, 10-minute shared results
   - [x] 30-day deletion of visitors' scans
 - [ ] **M3.** First deployment, open to the public: EC2 (or another free provider), security group, CloudFront HTTPS, server-side SSRF protections
-- [ ] **M4.** CI/CD: pull-request checks, image builds, automated deploys, rollback
+- [ ] **M4.** CI/CD
+  - [x] CI: type-check, lint, tests, and a smoke test of the whole app (with axe on every page, light and dark) on every pull request; `main` protected
+  - [x] Dependabot: weekly grouped updates and security alerts
+  - [ ] CD: images to a registry, migrations, automated deploy, rollback
 - [ ] **M5.** Monitoring: CloudWatch logs and alarms
 - [ ] **M6.** Case study, screenshots and demo video
+  - [x] Architecture diagrams and screenshots in this README
 - [ ] **M7.** Terraform for the infrastructure (stretch)
 
 ## Docs
