@@ -355,3 +355,11 @@ M3: first deployment. The cloud provider depends on the AWS account review.
 - **Checked:** passes twice in a row; fails (exit 1) when the worker is stopped.
 - **Added after review:** every page is checked in light *and* dark mode, and a finished result page (seeded with one problem and one suggestion) is checked too: it is the busiest page and the most likely to change. Proved the dark-mode run really uses dark colours: with the dark secondary text colour made too faint on purpose, all five dark checks failed and the light ones passed.
 - **Ruleset:** the required check "Docker images build" no longer exists, so the branch rule must require "Docker smoke test" instead.
+
+---
+
+## 2026-12-13: README diagrams and screenshots (M6 groundwork)
+
+- **Diagrams in Mermaid** (text that GitHub draws as a diagram, so it's edited like code and reviewed in pull requests): a system overview (visitor, CloudFront, the EC2 server's two containers, Neon, the scanned sites), labelled as the M3 plan; and a sequence diagram of one scan from submission to result. They replace hand-drawn text diagrams.
+- **Screenshots** (`docs/screenshots/`): home, a finished result, the history chart, dark mode and a phone-sized view, taken from the app running in Docker Compose with real scans. Each has alt text describing what it shows, not just "screenshot". The README status line was out of date (it still said M2.5 was next) and now matches the milestones.
+- **Noticed while taking them:** on a phone, the breadcrumbs wrap so each "/" starts a line; readable and passes axe, but clumsy. A small UX fix for later.
