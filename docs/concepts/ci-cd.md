@@ -38,6 +38,6 @@
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`. Two jobs in parallel:
 
 - **Types and tests:** a PostgreSQL 18 service container (the same major version as Neon and local), Node 24 (as in the images), `npm ci`, Playwright's headless Chromium, `npm run typecheck`, a check that the migrations match `schema.ts` (`drizzle-kit generate` must produce nothing new), then all tests.
-- **Docker images build:** both Dockerfiles still build.
+- **Docker smoke test:** builds both images, starts the whole app with Docker Compose, waits for the health checks, then checks it from outside like a visitor (pages, a submission through the worker, privacy headers, axe on every page).
 
 Branch protection is the missing piece: GitHub offers it free only for public repositories, and this one stays private while it's being built, so it is switched on when the repository goes public. The CD half (images pushed to a registry, migrations, deploy to EC2, rollback) comes with M3's server.

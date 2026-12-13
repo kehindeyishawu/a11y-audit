@@ -9,7 +9,8 @@
   },
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "e2e"
   ],
   "scripts": {
     "test": "npm run test --workspaces --if-present",
@@ -19,6 +20,7 @@
     "db:down": "docker compose down",
     "app:up": "docker compose up -d --build --wait",
     "app:down": "docker compose down",
+    "smoke": "npm run smoke --workspace=@a11y-audit/e2e",
     "db:generate": "npm run db:generate --workspace=@a11y-audit/db",
     "db:migrate": "node --env-file-if-exists=.env node_modules/.bin/tsx packages/db/src/migrate-cli.ts",
     "worker": "node --env-file-if-exists=.env node_modules/.bin/tsx apps/worker/src/main.ts",
