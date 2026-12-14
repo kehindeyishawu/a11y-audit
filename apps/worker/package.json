@@ -12,7 +12,7 @@
     "@a11y-audit/db": "*",
     "@axe-core/playwright": "^4.14.1",
     "axe-core": "^4.14.1",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
