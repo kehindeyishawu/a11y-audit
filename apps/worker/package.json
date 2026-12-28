@@ -12,12 +12,12 @@
     "@a11y-audit/db": "*",
     "@axe-core/playwright": "^4.14.1",
     "axe-core": "^4.14.1",
-    "playwright": "1.65.2",
-    "tsx": "^4.23.15"
+    "playwright": "1.66.1",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
